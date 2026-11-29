@@ -159,8 +159,9 @@ namespace Lyrious.UILib
 		public const string LanSharingPort = "lan-sharing-port";
 
 		/// <summary>
-		/// Where the app's window was when it closed, to open there again (desktop): "x,y,width,height" and
-		/// ",max" if it was maximized; the position in screen pixels, the size in the app's units. This device only.
+		/// Where the app's window was when it closed, to open there again (desktop): "x,y,width,height",
+		/// ",max" if it was maximized, and "|" and the screen's name; the place and size as parts (0 to 1)
+		/// of that screen's working area. This device only.
 		/// </summary>
 		public const string WindowPlacement = "window-placement";
 	}

@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Lyrious.UILib.Localization;
 
 namespace Lyrious.UILib.Setlists
@@ -608,24 +609,24 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Marks the panel of a section's settings (see <see cref="MakeFoldable"/>): its title, whether it's folded, and opening it.</summary>
 		private sealed record FoldBody(string Key, Func<bool> IsFolded, Action Open);
 
-		// The sections folded, by title, while the app runs (all open again after a restart).
-		private static readonly HashSet<string> foldedSections = [];
-
 		/// <summary>
 		/// Makes every section of <paramref name="form"/> foldable: its settings (up to the next section)
-		/// go into a panel under its heading, and the heading, with a chevron, opens and closes it.
+		/// go into a panel under its heading, and the heading, with a chevron, opens and closes it. One
+		/// section is open at a time: opening one closes the others.
 		/// </summary>
 		private static void MakeFoldable(StackPanel form)
 		{
 			var children = form.Children.ToList();
 			form.Children.Clear();
+			// How to close each section, for when another one opens.
+			var closers = new List<Action>();
 			StackPanel? body = null;
 			foreach (var child in children)
 			{
 				if (ReferenceEquals(child.Tag, SectionMark) && child is TextBlock title)
 				{
 					body = new StackPanel { Spacing = form.Spacing };
-					form.Children.Add(FoldableHeading(title, body));
+					form.Children.Add(FoldableHeading(title, body, closers));
 					form.Children.Add(body);
 				}
 				else if (body != null)
@@ -639,8 +640,13 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
-		/// <summary>A section's heading as a button with a chevron that folds and unfolds <paramref name="body"/> (its settings).</summary>
-		private static Button FoldableHeading(TextBlock title, StackPanel body)
+		/// <summary>
+		/// A section's heading as a button with a chevron that folds and unfolds <paramref name="body"/> (its
+		/// settings). Every section starts folded each time the settings are opened. Opened, it closes the
+		/// other sections (<paramref name="closers"/>), and when opened by a click the page scrolls so the
+		/// whole section shows, or its heading is at the top if it's taller than the page.
+		/// </summary>
+		private static Button FoldableHeading(TextBlock title, StackPanel body, List<Action> closers)
 		{
 			var key = title.Text ?? "";
 			var chevron = AppIcons.Create(AppIcons.Chevron, 18);
@@ -659,30 +665,79 @@ namespace Lyrious.UILib.Setlists
 			title.Margin = default;
 			Avalonia.Automation.AutomationProperties.SetName(heading, key);
 
+			var open = false;
+
 			// Open: the chevron points down and the settings show (those the scope filter shows).
 			void Show()
 			{
-				var open = !foldedSections.Contains(key);
 				chevron.RenderTransform = new RotateTransform(open ? 90 : 0);
 				body.IsVisible = open && heading.IsVisible;
 			}
 
-			heading.Click += (_, _) =>
+			void Close()
 			{
-				if (!foldedSections.Remove(key))
+				open = false;
+				Show();
+			}
+
+			void Open()
+			{
+				// (This one too, before it opens.)
+				foreach (var close in closers)
 				{
-					foldedSections.Add(key);
+					close();
 				}
 
+				open = true;
 				Show();
-			};
-			body.Tag = new FoldBody(key, () => foldedSections.Contains(key), () =>
+			}
+
+			closers.Add(Close);
+			heading.Click += (_, _) =>
 			{
-				foldedSections.Remove(key);
-				Show();
-			});
+				if (open)
+				{
+					Close();
+					return;
+				}
+
+				Open();
+				// Once the page is laid out again (the other sections closed, this one open).
+				Avalonia.Threading.Dispatcher.UIThread.Post(() => FitInView(heading, body), Avalonia.Threading.DispatcherPriority.Background);
+			};
+			body.Tag = new FoldBody(key, () => !open, Open);
 			Show();
 			return heading;
+		}
+
+		/// <summary>
+		/// Scrolls the page as little as needed to show a section whole, from its heading to its last
+		/// setting; one taller than the page is shown from its heading.
+		/// </summary>
+		private static void FitInView(Control heading, Control body)
+		{
+			if (heading.FindAncestorOfType<ScrollViewer>() is not { Content: Control form } scroller
+			    || heading.TranslatePoint(default, form) is not { } headingAt
+			    || body.TranslatePoint(default, form) is not { } bodyAt)
+			{
+				return;
+			}
+
+			var top = headingAt.Y;
+			var bottom = bodyAt.Y + body.Bounds.Height;
+			var view = scroller.Viewport.Height;
+			var offset = scroller.Offset.Y;
+			if (bottom - top >= view || top < offset)
+			{
+				offset = top;
+			}
+			else if (bottom > offset + view)
+			{
+				offset = bottom - view;
+			}
+
+			offset = Math.Clamp(offset, 0, Math.Max(0, scroller.Extent.Height - view));
+			scroller.Offset = new Vector(scroller.Offset.X, offset);
 		}
 
 		/// <summary>Marks a setting (its row) with where it's kept, for <see cref="ScopeFilter"/>.</summary>

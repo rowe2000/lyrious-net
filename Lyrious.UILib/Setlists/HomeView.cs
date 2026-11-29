@@ -45,6 +45,9 @@ namespace Lyrious.UILib.Setlists
 		// A magnifying glass: the lens and its handle.
 		private const string SearchIcon = AppIcons.Search;
 		// A pushpin: head, body widening to a base, and the needle.
+		private const string ToolsIcon = "M12,5 H12.01 M12,12 H12.01 M12,19 H12.01";
+		private const string MoveIcon = "M12,4 V20 M8,8 L12,4 L16,8 M8,16 L12,20 L16,16";
+		private const string ImportIcon = "M12,4 V15 M8,11 L12,15 L16,11 M5,19 H19";
 		private const string PinIcon = "M9,3 H15 M10,3 V9 L7,13 H17 L14,9 V3 M12,13 V21";
 
 		private readonly ISetlistService service;
@@ -67,7 +70,9 @@ namespace Lyrious.UILib.Setlists
 		private string? sharingCodeAddress;
 		// The left drawer's Sync button: highlighted while changes made here haven't reached the server.
 		private Button? syncButton;
-		private readonly Button addSongsButton = IconButton(AddIcon, L.T("Add a song to the setlist"));
+		// The right drawer's tools button: enabled while songs can be moved in and added to the current
+		// setlist (not the songbook shown as one); the setlist's tools follow it.
+		private readonly Button setlistToolsButton = IconButton(ToolsIcon, L.T("Setlist tools"));
 		// The right drawer's search: the box takes the place of the setlist's name and the tools, and
 		// only the songs with the text in their name are listed.
 		private readonly TextBox setlistSearchBox = PageLayout.WithClearButton(new TextBox { PlaceholderText = L.T("Search songs and tags"), VerticalAlignment = VerticalAlignment.Center, IsVisible = false });
@@ -358,19 +363,7 @@ namespace Lyrious.UILib.Setlists
 			}
 			setlistDrawer.PaneClosing += (_, e) => KeepSwipedDrawerOpen(setlistDrawer, e);
 
-			menuButton.Click += (_, _) =>
-			{
-				// In focus mode a pinned menu is still open but invisible: show it again.
-				if (focusMode && menuHiding == DrawerHiding.Invisible)
-				{
-					ShowDrawer(menuDrawer, menuHiding);
-					menuHiding = DrawerHiding.None;
-					menuButton.IsVisible = false;
-					return;
-				}
-
-				menuDrawer.IsPaneOpen = true;
-			};
+			menuButton.Click += (_, _) => menuDrawer.IsPaneOpen = true;
 			setlistButton.Click += (_, _) =>
 			{
 				setlistDrawer.IsPaneOpen = true;
@@ -1527,6 +1520,16 @@ namespace Lyrious.UILib.Setlists
 		// The setlist drawer's content, as wide as the drawer (see UpdateDrawerWidths).
 		private DockPanel? setlistDrawerContent;
 
+		// The setlist's tools, sliding in over the right side of the right drawer (see ShowSetlistToolbox),
+		// and whether they show.
+		private readonly Border setlistToolbox = new() { Width = ToolboxWidth, HorizontalAlignment = HorizontalAlignment.Right, Padding = new Thickness(6), IsVisible = false };
+		private readonly TranslateTransform setlistToolboxShift = new(ToolboxWidth + 24, 0);
+		private bool setlistToolboxOpen;
+		private const double ToolboxWidth = 56;
+
+		// While the right drawer's songs are being moved (the tools' Move songs): ends it, as its ✓ does.
+		private Action? endDrawerMove;
+
 		/// <summary>
 		/// A drawer that slides over the page and would cover more than three quarters of the window
 		/// (a phone) takes all of it but the corner with the other drawer's button (see SwipeEdge), so that
@@ -1573,15 +1576,30 @@ namespace Lyrious.UILib.Setlists
 		private static bool IsPinned(SplitView drawer) => drawer.DisplayMode == SplitViewDisplayMode.Inline;
 
 		/// <summary>
-		/// The ✕ and pin buttons for a drawer's header. Pinning docks the drawer beside the page
-		/// (it stays open and the page makes room); unpinning makes it slide over the page again.
-		/// ✕ hides the drawer but keeps it pinned, so it docks again when reopened. While a pinned
-		/// drawer is showing, its open button in the top corner is hidden.
+		/// The pin button for a drawer's header. Pinning docks the drawer beside the page (it stays
+		/// open and the page makes room); unpinning makes it slide over the page again. There's no ✕:
+		/// a swipe out or Escape closes the drawer (pinned, it stays pinned and docks again when
+		/// reopened), and one sliding over the page also a tap beside it. While a pinned drawer is
+		/// showing, its open button in the top corner is hidden.
 		/// </summary>
 		private static StackPanel DrawerButtons(SplitView drawer, Button openButton, string name, bool closeFirst = false)
 		{
 			var pinButton = IconButton(PinIcon, L.T("Pin {0}", name));
-			var closeButton = EscapeKey.MarkAsClose(IconButton(CloseIcon, L.T("Close {0}", name)));
+			// No ✕ to see, but Escape still closes the drawer in its turn (see EscapeKey, which presses
+			// the close button that counts): a button for it that takes no room and can't be clicked.
+			var closeButton = EscapeKey.MarkAsClose(new Button
+			{
+				Width = 0,
+				Height = 0,
+				MinWidth = 0,
+				MinHeight = 0,
+				Padding = default,
+				BorderThickness = default,
+				Opacity = 0,
+				IsHitTestVisible = false,
+				Focusable = false,
+				IsTabStop = false,
+			});
 			closeButton.Click += (_, _) => drawer.IsPaneOpen = false;
 
 			void Update()
@@ -1613,7 +1631,7 @@ namespace Lyrious.UILib.Setlists
 			drawer.PaneClosed += (_, _) => Update();
 			Update();
 
-			// ✕ first in the left drawer (at its left edge, by the button that opens it), last in the right one.
+			// (The hidden close button first in the left drawer, last in the right one, as the ✕ was.)
 			return new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Children = { closeFirst ? closeButton : pinButton, closeFirst ? pinButton : closeButton } };
 		}
 
@@ -1733,7 +1751,7 @@ namespace Lyrious.UILib.Setlists
 			currentSetlist = setlist;
 			ShowSetlistName(setlist.Name);
 			// Songs aren't added to the songbook shown as a setlist: it holds the songbook's songs.
-			addSongsButton.IsEnabled = !IsSongbookSetlist(setlist);
+			setlistToolsButton.IsEnabled = !IsSongbookSetlist(setlist);
 		}
 
 		/// <summary>
@@ -1951,8 +1969,8 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>
-		/// The "+" menu of ways to add a song to a setlist (the right drawer's, and the setlist
-		/// page's); each puts the song at the end of the setlist <paramref name="target"/> gives
+		/// The "+" menu of ways to add a song to a setlist (the setlist
+		/// pages'); each puts the song at the end of the setlist <paramref name="target"/> gives
 		/// when the item is clicked, after <paramref name="before"/> (e.g. closing the drawer).
 		/// </summary>
 		private MenuFlyout AddSongsMenu(Func<(GroupSummary Group, SetlistSummary Setlist)?> target, Action? before = null)
@@ -1971,26 +1989,32 @@ namespace Lyrious.UILib.Setlists
 				return item;
 			}
 
-			return new MenuFlyout
+			var menu = new MenuFlyout();
+			foreach (var (header, add) in AddSongWays())
 			{
-				Items =
-				{
-					Item(L.T("From the songbook…"), (group, setlist) => RunAsync(async () =>
-					{
-						var entries = await service.GetEntriesAsync(setlist.Id);
-						ShowAddSongs(group, setlist, await service.GetSongbookSongsAsync(group.Id), entries.Select(entry => entry.Song.Id).ToHashSet());
-					})),
-					Item(L.T("New empty song…"), (group, setlist) =>
-					{
-						ShowNewSongEditor(group, setlist);
-						return Task.CompletedTask;
-					}),
-					Item(L.T("Import from file…"), ImportSongToSetlistAsync),
-					Item(L.T("Find online…"), (group, setlist) => RunAsync(async () =>
-						ShowInternetSearch(group, await service.GetSongbookSongsAsync(group.Id), setlist))),
-				},
-			};
+				menu.Items.Add(Item(header, add));
+			}
+
+			return menu;
 		}
+
+		/// <summary>The ways to add a song to a setlist, by name: for the "+" menu and the setlist's tools.</summary>
+		private IReadOnlyList<(string Header, Func<GroupSummary, SetlistSummary, Task> Add)> AddSongWays() =>
+		[
+			(L.T("From the songbook…"), (group, setlist) => RunAsync(async () =>
+			{
+				var entries = await service.GetEntriesAsync(setlist.Id);
+				ShowAddSongs(group, setlist, await service.GetSongbookSongsAsync(group.Id), entries.Select(entry => entry.Song.Id).ToHashSet());
+			})),
+			(L.T("New empty song…"), (group, setlist) =>
+			{
+				ShowNewSongEditor(group, setlist);
+				return Task.CompletedTask;
+			}),
+			(L.T("Import from file…"), ImportSongToSetlistAsync),
+			(L.T("Find online…"), (group, setlist) => RunAsync(async () =>
+				ShowInternetSearch(group, await service.GetSongbookSongsAsync(group.Id), setlist))),
+		];
 
 		/// <summary>Fills in a new song (name, key, tempo, beat, lyrics); saving adds it to the songbook and the setlist.</summary>
 		private void ShowNewSongEditor(GroupSummary group, SetlistSummary setlist)
@@ -2040,57 +2064,21 @@ namespace Lyrious.UILib.Setlists
 			await ShowSetlistAsync(group, setlist);
 		}
 
-		/// <summary>The right drawer: a fixed header (setlist name, "+", pin and ✕) and the song list.</summary>
+		/// <summary>The right drawer: a fixed header (setlist name, search, pin and tools) and the song list.</summary>
 		private Control SetlistDrawerContent(Button openButton)
 		{
 			var buttons = DrawerButtons(setlistDrawer, openButton, "setlist");
 			DockPanel.SetDock(buttons, Dock.Right);
 
-			// "+" in front of pin and ✕: add songs from the songbook, as on the setlist page.
-			addSongsButton.IsEnabled = false;
-			// "+" opens a menu of ways to add a song to the current setlist.
-			addSongsButton.Flyout = AddSongsMenu(
-				() => currentGroup is { } group && currentSetlist is { } setlist ? (group, setlist) : null,
-				() => CloseUnlessPinned(setlistDrawer));
-			buttons.Children.Insert(0, addSongsButton);
-
-			// A click outside the drawer while the "+" menu is open only closes the menu: the drawer
-			// stays. The press is seen here first (tunnelling); until it's let go, the drawer doesn't
-			// close. Choosing an item in the menu (in its own popup) still closes the drawer as before.
-			// The menu may close on the press before it gets here: "just closed" lasts until the
-			// dispatcher is done with that press.
-			var addMenuOpen = false;
-			var addMenuJustClosed = false;
-			var pressClosesMenu = false;
-			addSongsButton.Flyout.Opened += (_, _) => addMenuOpen = true;
-			addSongsButton.Flyout.Closed += (_, _) =>
-			{
-				addMenuOpen = false;
-				addMenuJustClosed = true;
-				Dispatcher.UIThread.Post(() => addMenuJustClosed = false, DispatcherPriority.Background);
-			};
-			AddHandler(PointerPressedEvent, (_, _) => pressClosesMenu = addMenuOpen || addMenuJustClosed,
-				Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
-			AddHandler(PointerReleasedEvent, (_, _) =>
-			{
-				if (pressClosesMenu)
-				{
-					// After the drawer's own handling of the release.
-					Dispatcher.UIThread.Post(() => pressClosesMenu = false);
-				}
-			}, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
-			setlistDrawer.PaneClosing += (_, e) =>
-			{
-				if (pressClosesMenu)
-				{
-					e.Cancel = true;
-				}
-			};
+			setlistToolsButton.IsEnabled = false;
 
 			// The magnifying glass, in front of the other tools: the search box takes the place of the
 			// setlist's name and the tools, with only a ✕ beside it to end the search.
 			var searchButton = IconButton(SearchIcon, L.T("Search the setlist"));
 			buttons.Children.Insert(0, searchButton);
+			// The tools (also a swipe in on the drawer), after pin (before the hidden close button).
+			setlistToolsButton.Click += (_, _) => ShowSetlistToolbox(!setlistToolboxOpen);
+			buttons.Children.Insert(buttons.Children.Count - 1, setlistToolsButton);
 			// While the search shows, Escape only ends it: nothing else closes (see the box's KeyDown too).
 			var endSearchButton = EscapeKey.MarkAsClose(IconButton(CloseIcon, L.T("End the search")), before: true);
 			endSearchButton.IsVisible = false;
@@ -2174,6 +2162,8 @@ namespace Lyrious.UILib.Setlists
 					return;
 				}
 
+				// The header keeps its height without them (the name is less tall than the buttons).
+				buttons.MinHeight = buttons.Bounds.Height;
 				foreach (var tool in buttons.Children.Take(buttons.Children.Count - 1).Where(tool => tool.IsVisible).ToList())
 				{
 					tool.IsVisible = false;
@@ -2189,6 +2179,7 @@ namespace Lyrious.UILib.Setlists
 				}
 
 				hiddenForTitle.Clear();
+				buttons.MinHeight = 0;
 			}
 
 			setlistTitle.PointerEntered += (_, e) =>
@@ -2247,7 +2238,160 @@ namespace Lyrious.UILib.Setlists
 				HorizontalAlignment = HorizontalAlignment.Left,
 				Children = { titleRow, TopDocked(drawerTagFilter), setlistDrawerBody },
 			};
-			return setlistDrawerContent;
+
+			// Moving the songs, in the drawer as on the setlist page: the songs can be dragged where they
+			// go, each move saved at once; a ✓ in place of the tools (or Escape) ends it.
+			async Task StartMovingAsync()
+			{
+				if (currentGroup is not { } group || currentSetlist is not { } setlist || endDrawerMove != null)
+				{
+					return;
+				}
+
+				ShowSetlistToolbox(false);
+				ShowSearch(false);
+				var entries = await EntriesAsync(setlist);
+				var moving = new SetlistMoveList(entries, currentEntryId, currentEntryId);
+				moving.Moved += order => _ = RunAsync(() => service.MoveSongsAsync(setlist.Id, order.Select(entry => entry.Id).ToList()));
+				Button? done = null;
+				done = moving.DoneButton(() =>
+				{
+					endDrawerMove = null;
+					titleRow.Children.Remove(done!);
+					buttons.IsVisible = true;
+					// The songs in their new order, the name in place of the hint.
+					drawerSetlistId = null;
+					_ = LoadSetlistDrawerAsync(centerSong: true);
+				});
+				endDrawerMove = () => done.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+				Grid.SetColumn(done, 1);
+				buttons.IsVisible = false;
+				titleRow.Children.Add(done);
+				// How to move them, in place of the setlist's name.
+				setlistTitle.Text = moving.Hint;
+				setlistDrawerBody.Content = moving;
+			}
+
+			// While moving the songs, a song let go doesn't close the drawer: the list puts it in its new
+			// place at once, taking the row that was held out of the drawer, so the drawer would take
+			// the release for one beside it. A press on the drawer is seen here first (tunnelling); until
+			// it's let go (and the drawer has seen that), the drawer doesn't close.
+			var pressWhileMoving = false;
+			AddHandler(PointerPressedEvent, (_, e) => pressWhileMoving = endDrawerMove != null && OnPane(e, setlistDrawer),
+				Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+			AddHandler(PointerReleasedEvent, (_, _) =>
+			{
+				if (pressWhileMoving)
+				{
+					Dispatcher.UIThread.Post(() => pressWhileMoving = false);
+				}
+			}, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+			setlistDrawer.PaneClosing += (_, e) =>
+			{
+				if (pressWhileMoving)
+				{
+					e.Cancel = true;
+				}
+			};
+
+			// The drawer closed: so do its tools, and moving the songs ends.
+			setlistDrawer.PaneClosed += (_, _) =>
+			{
+				ShowSetlistToolbox(false, at: false);
+				endDrawerMove?.Invoke();
+			};
+
+			setlistToolbox.Child = SetlistToolboxContent(() => _ = RunAsync(StartMovingAsync));
+			setlistToolbox.Bind(Border.BackgroundProperty, setlistToolbox.GetResourceObservable(LyriousTheme.DrawerBrush));
+			setlistToolbox.BoxShadow = SlideShadow;
+			setlistToolbox.RenderTransform = setlistToolboxShift;
+			setlistToolboxShift.Transitions =
+			[
+				new Avalonia.Animation.DoubleTransition { Property = TranslateTransform.XProperty, Duration = ToolboxSlide, Easing = new Avalonia.Animation.Easings.CubicEaseOut() },
+			];
+			// The tools slide in over the drawer, within it (not over the page).
+			return new Grid { ClipToBounds = true, Children = { setlistDrawerContent, setlistToolbox } };
+		}
+
+		private static readonly TimeSpan ToolboxSlide = TimeSpan.FromMilliseconds(180);
+
+		/// <summary>
+		/// The setlist's tools, over the right side of the right drawer, as icons (each one's name is its
+		/// tooltip): move its songs, and add songs to it (the ways of the setlist page's "+"). A › at the top
+		/// closes them; so does choosing one.
+		/// </summary>
+		/// <param name="startMoving">Moves the setlist's songs in the drawer.</param>
+		private Control SetlistToolboxContent(Action startMoving)
+		{
+			Button Tool(string icon, string text, Action run)
+			{
+				var button = RoundedHighlight(IconButton(icon, text));
+				button.HorizontalAlignment = HorizontalAlignment.Center;
+				button.Click += (_, _) => run();
+				button.Bind(IsEnabledProperty, setlistToolsButton.GetObservable(IsEnabledProperty));
+				return button;
+			}
+
+			// Escape closes them first (before the drawer).
+			var close = EscapeKey.MarkAsClose(IconButton(AppIcons.Chevron, L.T("Close the tools")), before: true);
+			close.HorizontalAlignment = HorizontalAlignment.Center;
+			close.Click += (_, _) => ShowSetlistToolbox(false);
+
+			var tools = new StackPanel { Spacing = 4, Children = { close, Tool(MoveIcon, L.T("Move songs"), startMoving) } };
+			var icons = new[] { AppIcons.Songbook, AddIcon, ImportIcon, AppIcons.FindOnline };
+			var ways = AddSongWays();
+			for (var i = 0; i < ways.Count; i++)
+			{
+				var (header, add) = ways[i];
+				tools.Children.Add(Tool(icons[i], header, () =>
+				{
+					if (currentGroup is { } group && currentSetlist is { } setlist)
+					{
+						ShowSetlistToolbox(false);
+						CloseUnlessPinned(setlistDrawer);
+						_ = add(group, setlist);
+					}
+				}));
+			}
+
+			return new ScrollViewer { Content = tools, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+		}
+
+		/// <summary>
+		/// Slides the setlist's tools in over the right drawer, or away (the drawer stays as it is). While
+		/// they show, choosing a song doesn't close the drawer; a tap or a swipe out beside it closes both.
+		/// </summary>
+		/// <param name="at">False: at once, without sliding (e.g. when the drawer has closed).</param>
+		private void ShowSetlistToolbox(bool open, bool at = true)
+		{
+			if (open && (!setlistDrawer.IsPaneOpen || !setlistToolsButton.IsEnabled))
+			{
+				return;
+			}
+
+			setlistToolboxOpen = open;
+			var hidden = ToolboxWidth + 24; // With its shadow.
+			if (open)
+			{
+				setlistToolbox.IsVisible = true;
+			}
+
+			if (!at)
+			{
+				var transitions = setlistToolboxShift.Transitions;
+				setlistToolboxShift.Transitions = null;
+				setlistToolboxShift.X = open ? 0 : hidden;
+				setlistToolboxShift.Transitions = transitions;
+				setlistToolbox.IsVisible = open;
+				return;
+			}
+
+			setlistToolboxShift.X = open ? 0 : hidden;
+			if (!open)
+			{
+				// Out of reach (of the keyboard too) once it has slid away, unless it was opened again.
+				DispatcherTimer.RunOnce(() => setlistToolbox.IsVisible = setlistToolboxOpen, ToolboxSlide);
+			}
 		}
 
 		/// <summary>
@@ -2258,6 +2402,12 @@ namespace Lyrious.UILib.Setlists
 		/// <param name="centerSong">Scrolls the list so the current song is in the middle once it's loaded (when the drawer opens).</param>
 		private async Task LoadSetlistDrawerAsync(bool centerSong = false)
 		{
+			// Moving its songs: they stay as they're being moved (shown afresh when it's done).
+			if (endDrawerMove != null)
+			{
+				return;
+			}
+
 			var load = ++drawerLoad;
 			if (currentGroup is not { } group || currentSetlist is not { } setlist)
 			{
@@ -2528,13 +2678,14 @@ namespace Lyrious.UILib.Setlists
 		private Panel? slowPaneRoot;
 
 		/// <summary>
-		/// Closes the right drawer (unless pinned) after a moment, sliding slowly. Another song chosen
-		/// meanwhile starts the wait again; a drawer closed some other way meanwhile is simply closed.
+		/// Closes the right drawer (unless pinned, or while its tools show) after a moment, sliding slowly.
+		/// Another song chosen meanwhile starts the wait again; a drawer closed some other way meanwhile
+		/// is simply closed.
 		/// </summary>
 		private void CloseSetlistDrawerSlowly()
 		{
 			drawerStayTimer.Stop();
-			if (!IsPinned(setlistDrawer))
+			if (!IsPinned(setlistDrawer) && !setlistToolboxOpen)
 			{
 				drawerStayTimer.Start();
 			}
@@ -2543,7 +2694,7 @@ namespace Lyrious.UILib.Setlists
 		private void SlideSetlistDrawerAway()
 		{
 			drawerStayTimer.Stop();
-			if (IsPinned(setlistDrawer) || !setlistDrawer.IsPaneOpen)
+			if (IsPinned(setlistDrawer) || !setlistDrawer.IsPaneOpen || setlistToolboxOpen)
 			{
 				return;
 			}
@@ -2896,7 +3047,7 @@ namespace Lyrious.UILib.Setlists
 			currentSetlist = null;
 			SetCurrentSong(null, null);
 			ShowSetlistName(null);
-			addSongsButton.IsEnabled = false;
+			setlistToolsButton.IsEnabled = false;
 			chooseSetlistButton.IsEnabled = start.Group != null;
 			chooseSongButton.IsEnabled = start.Group != null;
 			findSongButton.IsEnabled = start.Group != null;
@@ -3123,7 +3274,7 @@ namespace Lyrious.UILib.Setlists
 			// A song picked in a setlist opens it (and makes that setlist the current one).
 			view.SongSelected += (setlist, entry) => SelectSong(group, setlist, entry);
 			view.SongsMoved += (setlist, order) => MoveSongs(setlist, order);
-			// "+" on the shown setlist: the same menu as the right drawer's, for that setlist.
+			// "+" on the shown setlist: the ways to add a song (as in the right drawer's tools), for that setlist.
 			view.AddSongsRequested += (setlist, button) => AddSongsMenu(() => (group, setlist)).ShowAt(button);
 			// Made the current one: the page shows it so, and the drawer and the band follow.
 			view.SetlistMadeCurrent += setlist => _ = RunAsync(async () =>
@@ -3160,7 +3311,7 @@ namespace Lyrious.UILib.Setlists
 					// Nothing is current any more; the start page picks another setlist next time.
 					currentSetlist = null;
 					ShowSetlistName(null);
-					addSongsButton.IsEnabled = false;
+					setlistToolsButton.IsEnabled = false;
 					SetCurrentSong(null, null);
 					playbackEntries = [];
 					RefreshSetlistDrawer(reload: true);
@@ -3957,6 +4108,12 @@ namespace Lyrious.UILib.Setlists
 			// A drawer this swipe opened or closed already, still held: -1 the menu, 1 the setlist, 0 none. Back
 			// the other way far enough, it closes (or opens) it again, as often as the finger goes to and fro.
 			public int Toggle { get; init; }
+			// The setlist's tools this swipe opened or closed, still held: back the other way far enough,
+			// they close (or open) again.
+			public bool ToolboxToggle { get; init; }
+			// Whether it started on the open drawer itself (not on the page beside it): only then it opens
+			// or closes the setlist's tools.
+			public bool OnDrawer { get; init; }
 			public bool Sideways { get; set; }
 			public double Dx { get; set; }
 			public ulong Time { get; set; } = time;
@@ -3965,13 +4122,13 @@ namespace Lyrious.UILib.Setlists
 
 		private SwipeState? swipe;
 
-		// The pointer of a swipe that opened a drawer from the edge, and that drawer, until it's let go.
+		// The pointer of a swipe that opened a drawer from the edge (or swipes on an open one), and that drawer, until it's let go.
 		private (Avalonia.Input.IPointer Pointer, SplitView Drawer)? drawerSwipe;
 
 		/// <summary>
-		/// A drawer opened by a swipe from the edge stays open when the swipe is let go. The release is
-		/// outside the drawer (the swipe started on the page), and a drawer that slides over the page
-		/// closes on a release beside it, as for a tap there.
+		/// A drawer opened by a swipe from the edge, or swiped in while open, stays open when the swipe
+		/// is let go. The release may be outside the drawer (on the page), and a drawer that slides over
+		/// the page closes on a release beside it, as for a tap there.
 		/// </summary>
 		private void KeepSwipedDrawerOpen(SplitView drawer, Avalonia.Interactivity.CancelRoutedEventArgs e)
 		{
@@ -4005,6 +4162,12 @@ namespace Lyrious.UILib.Setlists
 		{
 			drawerSwitch = null;
 			if (e.Pointer.Type == Avalonia.Input.PointerType.Mouse && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+			{
+				return;
+			}
+
+			// In focus mode the drawer buttons are hidden, so a press there isn't one on them.
+			if (focusMode)
 			{
 				return;
 			}
@@ -4076,7 +4239,7 @@ namespace Lyrious.UILib.Setlists
 
 			if (!byTouchpad && ClosableBy(e, setlistDrawer))
 			{
-				swipe = new SwipeState(e.Pointer, start, 0, e.Timestamp, close: 1);
+				swipe = new SwipeState(e.Pointer, start, 0, e.Timestamp, close: 1) { OnDrawer = OnPane(e, setlistDrawer) };
 				return;
 			}
 
@@ -4137,9 +4300,15 @@ namespace Lyrious.UILib.Setlists
 				return false;
 			}
 
-			if (!IsPinned(drawer))
+			return !IsPinned(drawer) || OnPane(e, drawer);
+		}
+
+		/// <summary>Whether the pointer is on the drawer's pane (its content), not beside it.</summary>
+		private static bool OnPane(Avalonia.Input.PointerEventArgs e, SplitView drawer)
+		{
+			if (drawer.Pane is not Control pane)
 			{
-				return true;
+				return false;
 			}
 
 			var at = e.GetPosition(pane);
@@ -4192,6 +4361,12 @@ namespace Lyrious.UILib.Setlists
 				// A swipe, until released: the lyrics no longer get the moves (so they don't scroll).
 				current.Sideways = true;
 				e.Pointer.Capture(this);
+				// A swipe on an open drawer only closes it by going out (towards its side): its release
+				// beside a drawer that slides over the page would close it too (see KeepSwipedDrawerOpen).
+				if (current.Close != 0)
+				{
+					drawerSwipe = (current.Pointer, current.Close < 0 ? menuDrawer : setlistDrawer);
+				}
 			}
 
 			e.Handled = true;
@@ -4235,11 +4410,47 @@ namespace Lyrious.UILib.Setlists
 				return;
 			}
 
+			if (current.ToolboxToggle)
+			{
+				// Further the way it went (in while they're open, out while they're closed): the way back counts from here.
+				if (dx != 0 && Math.Sign(dx) == (setlistToolboxOpen ? -1 : 1))
+				{
+					KeepTogglingToolbox(current, now, e.Timestamp);
+				}
+				else if (Math.Abs(dx) >= SwipeDistance)
+				{
+					ShowSetlistToolbox(!setlistToolboxOpen);
+					KeepTogglingToolbox(current, now, e.Timestamp);
+				}
+
+				return;
+			}
+
 			if (current.Close != 0)
 			{
-				// Far enough towards the drawer's side: it closes (and opens again if the swipe comes back).
-				if (Math.Abs(dx) >= SwipeDistance && Math.Sign(dx) == current.Close)
+				if (Math.Abs(dx) < SwipeDistance)
 				{
+					return;
+				}
+
+				// On the setlist drawer, in (to the left) its tools slide in over it; out while they show,
+				// only they close (the drawer stays). Beside it, out closes both.
+				if (current.Close > 0 && current.OnDrawer && dx < 0 != setlistToolboxOpen)
+				{
+					var open = !setlistToolboxOpen;
+					ShowSetlistToolbox(open);
+					if (setlistToolboxOpen == open)
+					{
+						KeepTogglingToolbox(current, now, e.Timestamp);
+					}
+
+					return;
+				}
+
+				// Far enough towards the drawer's side: it closes (and opens again if the swipe comes back).
+				if (Math.Sign(dx) == current.Close)
+				{
+					drawerSwipe = null; // No longer kept open for this swipe.
 					(current.Close < 0 ? menuDrawer : setlistDrawer).IsPaneOpen = false;
 					KeepToggling(current, now, e.Timestamp, current.Close);
 				}
@@ -4304,6 +4515,12 @@ namespace Lyrious.UILib.Setlists
 				Sideways = true,
 				Toggle = side != 0 ? side : current.Toggle,
 			};
+		}
+
+		/// <summary>A swipe that opened or closed the setlist's tools goes on while it's held: from here, back the other way far enough, it closes or opens them again.</summary>
+		private void KeepTogglingToolbox(SwipeState current, Point from, ulong time)
+		{
+			swipe = new SwipeState(current.Pointer, from, 0, time) { Sideways = true, ToolboxToggle = true };
 		}
 
 		/// <summary>The swipe let go: far or fast enough, the song slides the rest of the way and is shown; else it slides back.</summary>
@@ -4489,7 +4706,7 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>How far sideways (in wheel steps) two fingers on a touchpad go before it counts as a swipe.</summary>
-		private const double WheelSwipeDistance = 2;
+		private const double WheelSwipeDistance = 6;
 
 		/// <summary>The longest pause (ms) between the wheel steps of one touchpad gesture (with its glide).</summary>
 		private const ulong WheelSwipeGap = 400;
@@ -4506,6 +4723,8 @@ namespace Lyrious.UILib.Setlists
 		private int wheelSwipeClose;
 		// Whether the gesture began at a closed drawer's edge while the other one slid over the page (it switches drawers).
 		private bool wheelSwipeSwitch;
+		// Whether the gesture began on the open setlist drawer itself (see SwipeState.OnDrawer).
+		private bool wheelSwipeOnDrawer;
 		private bool wheelSwiped;
 
 		// Until when (Environment.TickCount64) the touchpad can't swipe again.
@@ -4561,6 +4780,7 @@ namespace Lyrious.UILib.Setlists
 				// drawers. Else an open drawer under the pointer (or sliding over the page): it may close it.
 				wheelSwipeSwitch = SwitchEdge(at) != 0;
 				wheelSwipeClose = wheelSwipeSwitch ? 0 : ClosableBy(e, menuDrawer) ? -1 : ClosableBy(e, setlistDrawer) ? 1 : 0;
+				wheelSwipeOnDrawer = wheelSwipeClose > 0 && OnPane(e, setlistDrawer);
 			}
 
 			wheelSwipeLast = e.Timestamp;
@@ -4582,8 +4802,15 @@ namespace Lyrious.UILib.Setlists
 				// The wheel's sideways delta goes the way the fingers moved (as with natural scrolling).
 				if (wheelSwipeClose != 0)
 				{
+					// On the setlist drawer, in (to the left) its tools slide in over it; out while they
+					// show, only they close (the drawer stays). Beside it, out closes both. As with a
+					// finger (see OnSwipeMoved).
+					if (wheelSwipeClose > 0 && wheelSwipeOnDrawer && wheelSwipeX < 0 != setlistToolboxOpen)
+					{
+						ShowSetlistToolbox(!setlistToolboxOpen);
+					}
 					// Towards the open drawer's side: it closes.
-					if (Math.Sign(wheelSwipeX) == wheelSwipeClose)
+					else if (Math.Sign(wheelSwipeX) == wheelSwipeClose)
 					{
 						(wheelSwipeClose < 0 ? menuDrawer : setlistDrawer).IsPaneOpen = false;
 					}
@@ -4619,7 +4846,7 @@ namespace Lyrious.UILib.Setlists
 
 		/// <summary>
 		/// Focus mode on (also while playing): hides the drawers (keeping them pinned if they were)
-		/// but not the buttons that open them, and leaves only the song's name, details and lyrics on
+		/// and the buttons that open them, and leaves only the song's name, details and lyrics on
 		/// the page, which also get the room of a pinned right drawer. Off: brings
 		/// them back, reopening the drawers that were open.
 		/// </summary>
@@ -4636,25 +4863,18 @@ namespace Lyrious.UILib.Setlists
 				menuHiding = HideDrawer(menuDrawer);
 				// The right drawer gives its room to the lyrics, also when pinned.
 				setlistHiding = HideDrawer(setlistDrawer, keepRoom: false);
-				// The buttons that open the drawers stay; also the one of a pinned drawer made
-				// invisible, which shows that drawer again.
-				if (menuHiding == DrawerHiding.Invisible)
-				{
-					topRow.Children[0].IsVisible = true;
-				}
-
 				Focus(); // So Escape reaches this view.
 			}
 			else
 			{
-				if (menuHiding == DrawerHiding.Invisible)
-				{
-					topRow.Children[0].IsVisible = false; // Its pinned drawer shows again.
-				}
-
 				ShowDrawer(menuDrawer, menuHiding);
 				ShowDrawer(setlistDrawer, setlistHiding);
 			}
+
+			// The drawer buttons are only faded out and not taken away, so the corners keep their
+			// size for the swipes from the edges (see OnSwipePressed).
+			topRow.Opacity = on ? 0 : 1;
+			topRow.IsHitTestVisible = !on;
 
 			if (page.Content is LyricScrollView lyrics)
 			{
