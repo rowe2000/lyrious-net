@@ -23,6 +23,23 @@ html, body {
     background: var(--app-background);
 }
 
+/*
+ * No browser selection of the page: a drag or a long press (a phone's) would otherwise select the app
+ * as a block (and offer to copy it), as on a web page. Only text fields can be selected in: the app's
+ * own (Avalonia types through the browser's input elements) and the login form's (see index.html).
+ */
+html, body, #out {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+input, textarea, [contenteditable="true"] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+}
+
 .avalonia-splash {
     position: absolute;
     z-index: 1000;
