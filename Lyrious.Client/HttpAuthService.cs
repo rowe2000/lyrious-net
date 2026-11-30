@@ -109,6 +109,31 @@ public sealed class HttpAuthService : IAuthService
         LoggedIn?.Invoke();
     }
 
+    /// <summary>
+    /// Uses the app as the member last logged in on this device, with their data kept here, before they log in
+    /// (see <see cref="IAuthService.StartLastMemberSession"/>): an offline session without a password, so nothing
+    /// is sent (<see cref="CanReauthenticate"/> is false) until they log in.
+    /// </summary>
+    public AuthenticatedUser? StartLastMemberSession(string userName)
+    {
+        if (offlineLogins.Newest(ServerAddress, userName) is not { } login)
+        {
+            return null;
+        }
+
+        LogOut();
+        MemberId = login.MemberId;
+        JoinedGroupId = login.JoinedGroupId;
+        IsOfflineSession = true;
+        offlineServer = login.Server;
+        Session++;
+        LoggedIn?.Invoke();
+        return new AuthenticatedUser(login.UserName, login.DisplayName) { NeedsLogin = true };
+    }
+
+    /// <summary>Whether this session can log in with the server again by itself (it has the password); not before the member has logged in.</summary>
+    internal bool CanReauthenticate => sessionUserName != null && sessionPassword != null;
+
     /// <summary>This device's guest member id, if the app has been used without an account here.</summary>
     internal Guid? GuestMemberId => Guid.TryParse(store.Get(SettingKeys.GuestMemberId), out var id) ? id : null;
 

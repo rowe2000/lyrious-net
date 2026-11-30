@@ -172,8 +172,8 @@ namespace Lyrious.UILib.Setlists
 		{
 			this.service = service;
 			this.user = user;
-			// Without an account there's no band to follow.
-			if (user.IsGuest)
+			// Without an account (or before logging in) there's no band to follow.
+			if (user.IsGuest || user.NeedsLogin)
 			{
 				bandSync = false;
 			}
@@ -334,7 +334,7 @@ namespace Lyrious.UILib.Setlists
 			// Longclick on the globe: band sync on, with this member's setlist and song sent to the band.
 			playbackBar.BandSyncSendRequested += () =>
 			{
-				if (user.IsGuest)
+				if (user.IsGuest || user.NeedsLogin)
 				{
 					AskToLogIn(playbackBar.BandSyncButton, BandSyncNeedsLogin);
 					return;
@@ -349,7 +349,7 @@ namespace Lyrious.UILib.Setlists
 			};
 			playbackBar.BandSyncToggled += on =>
 			{
-				if (on && user.IsGuest)
+				if (on && (user.IsGuest || user.NeedsLogin))
 				{
 					playbackBar.SetBandSync(false);
 					AskToLogIn(playbackBar.BandSyncButton, BandSyncNeedsLogin);
@@ -614,7 +614,7 @@ namespace Lyrious.UILib.Setlists
 		private void OnStatusChanged() => Dispatcher.UIThread.Post(() =>
 		{
 			var status = service.Status;
-			syncStatus.Text = user.IsGuest ? L.T("Only on this device") : SyncStatusText.Short(status);
+			syncStatus.Text = user.IsGuest ? L.T("Only on this device") : user.NeedsLogin ? L.T("Not logged in: changes wait on this device") : SyncStatusText.Short(status);
 			// Gone offline or back online: who's there is different.
 			if (status.Online != wasOnline)
 			{
@@ -1966,6 +1966,12 @@ namespace Lyrious.UILib.Setlists
 					return;
 				}
 
+				if (user.NeedsLogin)
+				{
+					AskToLogIn(sync, NotLoggedInYet);
+					return;
+				}
+
 				// The host shows it (see ShowDrawerPage), as the other pages are shown.
 				OpenFromDrawer();
 				SyncRequested?.Invoke();
@@ -1983,12 +1989,22 @@ namespace Lyrious.UILib.Setlists
 					return;
 				}
 
+				if (user.NeedsLogin)
+				{
+					AskToLogIn(profile, NotLoggedInYet);
+					return;
+				}
+
 				OpenFromDrawer();
 				ShowProfile();
 			};
 			if (user.IsGuest)
 			{
 				memberName.Text = L.T("Not logged in");
+			}
+			else if (user.NeedsLogin)
+			{
+				memberName.Text = L.T("{0} · not logged in", user.DisplayName);
 			}
 
 			var header = new StackPanel
@@ -5852,6 +5868,9 @@ namespace Lyrious.UILib.Setlists
 				// The next sync fetches it.
 			}
 		}
+
+		/// <summary>What using the last member's data before logging in means, for the popup asking to log in.</summary>
+		private static string NotLoggedInYet => L.T("You're using your songs and setlists kept on this device, but you're not logged in yet: changes wait here. Log in to sync them and to use the band live.");
 
 		private static string BandSyncNeedsLogin => L.T("Band sync lets the band follow your setlist, song and scrolling live. Log in to use it.");
 

@@ -206,15 +206,24 @@ internal sealed class SyncEngine
     {
         if (!string.IsNullOrEmpty(auth.AccessToken))
         {
+            ClearLoginProblem();
             return true;
+        }
+
+        // The last member's data used before logging in: nothing to log in with yet (the changes wait).
+        if (!auth.CanReauthenticate)
+        {
+            SetProblem(Lyrious.UILib.Localization.L.T("Log in to sync your changes."), aboutLogin: true);
+            return false;
         }
 
         if (await auth.ReauthenticateAsync())
         {
+            ClearLoginProblem();
             return true;
         }
 
-        SetProblem(auth.ReauthenticationProblem is { } problem && !problem.StartsWith("Wrong username", StringComparison.Ordinal)
+        SetLoginProblem(auth.ReauthenticationProblem is { } problem && !problem.StartsWith("Wrong username", StringComparison.Ordinal)
             ? problem
             : "The server refused your login (was your password changed?). Log out and in again to sync.");
         return false;
@@ -250,7 +259,7 @@ internal sealed class SyncEngine
                     SetProblem(rejected.Message);
                     break;
                 case Outcome.NoLogin:
-                    SetProblem("The server refused your login (was your password changed?). Log out and in again to sync.");
+                    SetProblem("The server refused your login (was your password changed?). Log out and in again to sync.", aboutLogin: true);
                     return false;
             }
 
@@ -453,10 +462,27 @@ internal sealed class SyncEngine
         _ = RetryAsync(cache, retry.Token);
     }
 
-    private void SetProblem(string message)
+    private void SetProblem(string message, bool aboutLogin = false)
     {
         Problem = message;
+        problemIsAboutLogin = aboutLogin;
         StatusChanged?.Invoke();
+    }
+
+    private void SetLoginProblem(string message) => SetProblem(message, aboutLogin: true);
+
+    // Whether the problem shown is about the login (none yet, or refused): it goes once a login works again.
+    private bool problemIsAboutLogin;
+
+    /// <summary>A login works again (e.g. the member has logged in): a problem about the login no longer shows.</summary>
+    private void ClearLoginProblem()
+    {
+        if (problemIsAboutLogin)
+        {
+            Problem = null;
+            problemIsAboutLogin = false;
+            StatusChanged?.Invoke();
+        }
     }
 
     /// <summary>While offline: asks the server for a sign of life now and then, and syncs when it answers.</summary>

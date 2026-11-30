@@ -95,6 +95,14 @@ namespace Lyrious.UILib.Login
 		/// </summary>
 		void StartGuestSession();
 
+		/// <summary>
+		/// Uses the app as the member last logged in on this device (<paramref name="userName"/>), with their
+		/// songs and setlists kept here, before they log in: offline, nothing sent until they log in (with
+		/// their password), when the changes made meanwhile go to the server. Null when they haven't logged
+		/// in online on this device (nothing kept for them).
+		/// </summary>
+		AuthenticatedUser? StartLastMemberSession(string userName) => null;
+
 		/// <summary>The address of the server (host) the app talks to, e.g. https://www.lyrious.se.</summary>
 		string ServerAddress { get; }
 
@@ -125,6 +133,12 @@ namespace Lyrious.UILib.Login
 
 		/// <summary>Whether this is the one using the app without an account.</summary>
 		public bool IsGuest => UserName == GuestUserName;
+
+		/// <summary>
+		/// The member last logged in on this device, using their songs and setlists kept here before logging
+		/// in (see <see cref="IAuthService.StartLastMemberSession"/>): changes stay on this device until they log in.
+		/// </summary>
+		public bool NeedsLogin { get; init; }
 	}
 
 	/// <param name="Code">The code emailed to <paramref name="Email"/> (see <see cref="IAuthService.SendRegistrationCodeAsync"/>).</param>

@@ -112,6 +112,32 @@ internal sealed class OfflineLogins(ISettingsStore store, IPasswordHasher hasher
         }
     }
 
+    /// <summary>
+    /// Who the member is, from their newest online login on this device (the current server's first), without
+    /// checking a password: for using their data kept here before they log in. Null when there's none.
+    /// </summary>
+    public OfflineLogin? Newest(string server, string userName)
+    {
+        foreach (var (key, entry) in Candidates(server, userName))
+        {
+            try
+            {
+                return new OfflineLogin(
+                    Guid.Parse((string)entry["memberId"]!),
+                    (string?)entry["userName"] ?? userName,
+                    (string?)entry["displayName"] ?? userName,
+                    Guid.TryParse((string?)entry["joinedGroupId"], out var joined) ? joined : null,
+                    (string?)entry["server"] ?? key[..key.LastIndexOf('|')]);
+            }
+            catch (Exception ex) when (ex is FormatException or InvalidOperationException or ArgumentNullException)
+            {
+                // A damaged entry: try the next one.
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Whether the member has logged in online on this device, to any server.</summary>
     public bool Has(string server, string userName) => Candidates(server, userName).Any();
 

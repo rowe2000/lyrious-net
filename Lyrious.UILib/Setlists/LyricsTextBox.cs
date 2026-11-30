@@ -82,7 +82,7 @@ namespace Lyrious.UILib.Setlists
 
 				var text = Text ?? "";
 				var caret = CaretIndex;
-				foreach (Match tag in Tag().Matches(text))
+				foreach (Match tag in TagPattern().Matches(text))
 				{
 					if (caret > tag.Index && caret < tag.Index + tag.Length)
 					{
@@ -112,7 +112,7 @@ namespace Lyrious.UILib.Setlists
 			var marks = this.TryFindResource("SystemAccentColor", ActualThemeVariant, out var accent) && accent is Color accentColor ? new SolidColorBrush(accentColor) : tags;
 			var inlines = new InlineCollection();
 			var at = 0;
-			foreach (Match tag in Tag().Matches(text))
+			foreach (Match tag in TagPattern().Matches(text))
 			{
 				if (tag.Index > at)
 				{
@@ -158,6 +158,6 @@ namespace Lyrious.UILib.Setlists
 
 		// A tag: from "[" to the next "]" on the same line.
 		[GeneratedRegex(@"\[[^\[\]\n]*\]")]
-		private static partial Regex Tag();
+		private static partial Regex TagPattern();
 	}
 }

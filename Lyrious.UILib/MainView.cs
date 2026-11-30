@@ -64,6 +64,11 @@ namespace Lyrious.UILib
 				{
 					ShowGuest(skipOnboarding: true, openSettings: inSettings);
 				}
+				else if (session.User.NeedsLogin)
+				{
+					// The same session (the auth service's), made anew in the new language.
+					ShowHome(session.User, null, skipOnboarding: true, openSettings: inSettings);
+				}
 				else
 				{
 					ShowHome(session.User, session.Credential, skipOnboarding: true, openSettings: inSettings);
@@ -92,7 +97,8 @@ namespace Lyrious.UILib
 		/// At app start, logs in with the saved password if there is one, so the login form is
 		/// skipped. If that fails, the form is shown with the reason and the saved login filled in.
 		/// Without a saved password, the login form (with the username last logged in with); its ✕
-		/// goes on without an account.
+		/// goes on with that member's songs and setlists kept on this device, before they log in (else
+		/// without an account).
 		/// </summary>
 		private async Task StartAsync()
 		{
@@ -154,6 +160,22 @@ namespace Lyrious.UILib
 			ShowHome(AuthenticatedUser.Guest, null, skipOnboarding, openSettings);
 		}
 
+		/// <summary>
+		/// The app before logging in: as the member last logged in on this device, with their songs and setlists
+		/// kept here (changes wait until they log in); without an account when nobody has logged in here before.
+		/// </summary>
+		private void ShowLastMemberOrGuest(bool skipOnboarding = false, bool openSettings = false)
+		{
+			if (App.Settings.Get(SettingKeys.LastUserName) is { Length: > 0 } last
+				&& App.AuthService.StartLastMemberSession(last) is { } user)
+			{
+				ShowHome(user, null, skipOnboarding, openSettings);
+				return;
+			}
+
+			ShowGuest(skipOnboarding, openSettings);
+		}
+
 		private void ShowLogin() => ShowLogin(null, null);
 
 		/// <param name="notice">A confirmation to show above the form, e.g. after a password reset.</param>
@@ -175,7 +197,8 @@ namespace Lyrious.UILib
 			}
 
 			var view = new LoginView(login);
-			view.GuestRequested += () => ShowGuest();
+			// ✕: on with the data kept here for the member last logged in (not logged in yet), else without an account.
+			view.GuestRequested += () => ShowLastMemberOrGuest();
 			view.RegisterRequested += () => ShowRegister();
 			view.ForgotPasswordRequested += () => ShowForgotPassword(login.UserName);
 			Content = view;
