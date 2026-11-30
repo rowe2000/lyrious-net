@@ -9,6 +9,9 @@ namespace Lyrious.UILib.Login
 		/// <summary>Raised when the user wants to create an account instead.</summary>
 		public event Action? RegisterRequested;
 
+		/// <summary>Raised when the user would rather use the app without an account (also by the page's ✕).</summary>
+		public event Action? GuestRequested;
+
 		/// <summary>Raised when the user has forgotten their password.</summary>
 		public event Action? ForgotPasswordRequested;
 
@@ -39,6 +42,8 @@ namespace Lyrious.UILib.Login
 				});
 			AddLink(L.T("Forgot my password?"), () => ForgotPasswordRequested?.Invoke());
 			AddLink(L.T("Create an account"), () => RegisterRequested?.Invoke());
+			AddLink(L.T("Use without an account"), () => GuestRequested?.Invoke());
+			AddCloseButton(() => GuestRequested?.Invoke());
 		}
 	}
 }

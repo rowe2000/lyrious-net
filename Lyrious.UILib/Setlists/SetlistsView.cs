@@ -18,7 +18,7 @@ namespace Lyrious.UILib.Setlists
 	/// </summary>
 	public sealed class SetlistsView : UserControl
 	{
-		private const string AddIcon = "M12,5 V19 M5,12 H19";
+		private static string AddIcon => AppIcons.Load("add");
 
 		private readonly IReadOnlyList<SetlistSummary> setlists;
 		private readonly Func<SetlistSummary, Task<IReadOnlyList<SetlistEntry>>> loadEntries;

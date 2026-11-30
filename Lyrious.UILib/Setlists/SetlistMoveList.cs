@@ -28,16 +28,18 @@ namespace Lyrious.UILib.Setlists
 	public sealed class SetlistMoveList : UserControl
 	{
 		// ↕: a line with an arrow head at each end.
-		private const string GripIcon = "M12,4 V20 M8,8 L12,4 L16,8 M8,16 L12,20 L16,16";
-		// As in the setlist (see SongsView.SongListSpacing).
-		private const double Spacing = SongsView.SongListSpacing;
+		private static string GripIcon => AppIcons.Load("move");
+		// As in the setlist (see SongsView.SongListSpacing), or as given.
+		private readonly double Spacing;
+		// A song as the list where it's moved shows it (see the constructor's face), or null for the setlist's.
+		private readonly Func<SetlistEntry, Control, Button>? face;
 		// How near the top or bottom of the view a dragged song makes the list scroll, and how far per tick.
 		private const double ScrollEdge = 48;
 		private const double ScrollStep = 14;
 
 		private readonly List<SetlistEntry> order;
 		private readonly Guid? currentEntryId;
-		private readonly StackPanel rows = new() { Spacing = Spacing };
+		private readonly StackPanel rows;
 		private Guid? movedId;
 
 		// The drag going on: the song's row and where it was, where it would go now, where in the row it
@@ -57,7 +59,7 @@ namespace Lyrious.UILib.Setlists
 		private ScrollViewer? scrollView;
 		private readonly DispatcherTimer edgeScroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
 
-		/// <summary>How to move the songs, e.g. "Drag the songs where you want them.", for the setlist's line under its name while they're moved.</summary>
+		/// <summary>How to move the songs, e.g. "Drag to move", for the setlist's line under its name while they're moved.</summary>
 		public string Hint { get; }
 
 		/// <summary>Raised with the setlist's songs in their new order after each move.</summary>
@@ -65,8 +67,14 @@ namespace Lyrious.UILib.Setlists
 
 		/// <param name="pressed">The song that was longclicked: outlined and in view to start with.</param>
 		/// <param name="currentEntryId">The band's current song, highlighted as in the setlist.</param>
-		public SetlistMoveList(IReadOnlyList<SetlistEntry> entries, Guid? pressed, Guid? currentEntryId = null)
+		/// <param name="face">A song as the list where it's moved shows it (e.g. the right drawer), with the move symbol in front of it; not pressable. Null: as the setlist page shows it.</param>
+		/// <param name="spacing">The room between the songs, with <paramref name="face"/>.</param>
+		/// <param name="scrolls">False: the list doesn't scroll itself, it's put in a scrolling view (e.g. the right drawer's, so changing to it keeps the scrolling).</param>
+		public SetlistMoveList(IReadOnlyList<SetlistEntry> entries, Guid? pressed, Guid? currentEntryId = null, Func<SetlistEntry, Control, Button>? face = null, double spacing = SongsView.SongListSpacing, bool scrolls = true)
 		{
+			this.face = face;
+			Spacing = face == null ? SongsView.SongListSpacing : spacing;
+			rows = new StackPanel { Spacing = Spacing };
 			order = entries.ToList();
 			this.currentEntryId = currentEntryId;
 			movedId = pressed;
@@ -75,9 +83,9 @@ namespace Lyrious.UILib.Setlists
 			var checkedCount = order.Count(entry => SongsView.IsEntryChecked(entry.Id));
 			Hint = checkedCount > 0
 				? L.Plural(checkedCount, "Drag the checked song where you want it.", "Drag all {0} checked songs together")
-				: L.T("Drag the songs where you want them.");
+				: L.T("Drag to move");
 
-			Content = new ScrollViewer { Content = rows, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+			Content = scrolls ? new ScrollViewer { Content = rows, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled } : rows;
 			edgeScroll.Tick += (_, _) => ScrollAtEdge();
 			DetachedFromVisualTree += (_, _) => edgeScroll.Stop();
 			ShowRows();
@@ -307,7 +315,7 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			// The row as the setlist shows it: a list button (not pressable here; the drag is the card's).
-			var face = new Button
+			var face = this.face?.Invoke(entry, grip) ?? new Button
 			{
 				Content = new DockPanel { Children = { grip, SongsView.SongRow(entry.Song, null, entry.Id == currentEntryId, SongsView.SongListExtraHeight) } },
 				HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -315,7 +323,7 @@ namespace Lyrious.UILib.Setlists
 				Padding = SongsView.SongListRowPadding,
 				IsHitTestVisible = false,
 			};
-			if (entry.Id == currentEntryId)
+			if (this.face == null && entry.Id == currentEntryId)
 			{
 				face.Classes.Add("accent");
 			}
@@ -332,6 +340,12 @@ namespace Lyrious.UILib.Setlists
 				RenderTransform = new TranslateTransform(),
 				Child = face,
 			};
+			if (this.face != null)
+			{
+				// The outline around the song as it's given, so it takes no more room than there.
+				card.Margin = new Thickness(-2);
+				card.CornerRadius = new CornerRadius(face.CornerRadius.TopLeft + 2);
+			}
 			if (entry.Id == movedId)
 			{
 				card.Bind(Border.BorderBrushProperty, card.GetResourceObservable("AccentButtonBackground"));
@@ -383,7 +397,8 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			dragged = row;
-			heights = rows.Children.Select(child => child.Bounds.Height).ToArray();
+			// The rows' places in the list (an outline drawn into the room around a song takes none).
+			heights = rows.Children.Select(child => child.Bounds.Height + child.Margin.Top + child.Margin.Bottom).ToArray();
 			tops = new double[heights.Length];
 			for (var i = 1; i < tops.Length; i++)
 			{

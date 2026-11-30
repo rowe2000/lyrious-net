@@ -99,6 +99,8 @@ internal sealed class LiveUpdates(HttpAuthService auth) : IAsyncDisposable
             connection.On<Guid, Guid?, Guid>("OutsideSongSelected", (groupId, setlistId, songId) => OutsideSongSelected?.Invoke(groupId, setlistId, songId));
             connection.On<Guid, bool>("MemberConnectionChanged", (memberId, connected) => MemberConnectionChanged?.Invoke(memberId, connected));
             connection.On<string>("SettingsChanged", settings => SettingsChanged?.Invoke(settings));
+            // A site manager logged the member out on all devices: this one too, at once.
+            connection.On("LoggedOutEverywhere", () => auth.EndSessionEverywhere());
             connection.Reconnected += _ =>
             {
                 Reconnected?.Invoke();

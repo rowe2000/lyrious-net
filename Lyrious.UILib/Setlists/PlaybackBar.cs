@@ -23,12 +23,12 @@ namespace Lyrious.UILib.Setlists
 	public sealed class PlaybackBar : UserControl
 	{
 		// A bar with a triangle pointing at it: back to the start.
-		private const string RestartIcon = "M6,5 V19 M18,5 L8,12 L18,19 Z";
-		private const string PlayIcon = "M8,5 L19,12 L8,19 Z";
-		private const string PauseIcon = "M8,5 V19 M16,5 V19";
+		private static string RestartIcon => AppIcons.Load("restart");
+		private static string PlayIcon => AppIcons.Load("play");
+		private static string PauseIcon => AppIcons.Load("pause");
 		// Slower and faster (the media file's speed): a turtle and a rabbit, side on.
-		private const string TurtleIcon = "M4,16 C4,10 8,7 12,7 C16,7 19,10 19,16 Z M4,16 H19 M8.5,16 L10,9.5 M14.5,16 L13.5,9.5 M6,16 V19 M17,16 V19 M19,14 C20,12.5 22.5,12.5 22.5,14.5 C22.5,16 21,16.5 19,16 M2.5,15.5 L4,16";
-		private const string RabbitIcon = "M3.5,19 C3,14.5 6.5,11.5 10.5,12 C13,12.3 14.5,13.5 15.2,14.8 M15.5,16.5 C15.6,18 14.8,19 13.5,19 H3.5 M15,12.5 A3.2,3.2 0 1,0 21.4,12.5 A3.2,3.2 0 1,0 15,12.5 M16.6,9.8 C15.6,7 15.6,4 16.7,3.2 C17.8,3.6 18.3,6.5 18,9.4 M18.9,9.4 C19.5,6.6 20.7,4.4 21.8,4.7 C22.4,5.5 21.6,8 20.4,10 M3.8,15 C2.3,14.8 2.1,16.8 3.5,17.2 M9.5,19 C9.5,17.5 10.5,16.8 11.8,17 M19.4,12 A0.2,0.2 0 1,0 19.8,12 A0.2,0.2 0 1,0 19.4,12";
+		private static string TurtleIcon => AppIcons.Load("turtle");
+		private static string RabbitIcon => AppIcons.Load("rabbit");
 
 		private readonly Button restart = HomeView.IconButton(RestartIcon, L.T("Back to the start of the song"));
 
@@ -55,6 +55,12 @@ namespace Lyrious.UILib.Setlists
 		/// screen; null when it isn't known (e.g. stopped, for a song without time marks).
 		/// </summary>
 		public Func<(int Bar, int Beat)?>? BarAndBeat { get; set; }
+
+		/// <summary>
+		/// Where the song's media file would start and how long it is, while the media player is on but
+		/// it doesn't play (where the lyrics are); null when that isn't known. Shown on the progress bar.
+		/// </summary>
+		public Func<(TimeSpan Position, TimeSpan Duration)?>? StoppedPlace { get; set; }
 		private readonly Button playPause = HomeView.IconButton(PlayIcon, L.T("Scroll the lyrics"));
 		// Where the next song would be, after the last song of a setlist.
 		private readonly TextBlock noMoreSongs = new() { Text = L.T("No more songs"), FontSize = 14, Opacity = 0.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0), IsVisible = false };
@@ -393,8 +399,9 @@ namespace Lyrious.UILib.Setlists
 			var playing = sounds?.Playing != null;
 			var duration = playing ? sounds!.Duration : null;
 			var position = playing ? sounds!.Position : null;
-			// Followed while a sound plays (its length may only be known a moment after it starts).
-			progressTimer.IsEnabled = playing && IsAttachedToVisualTree();
+			// Followed while a sound plays (its length may only be known a moment after it starts), and
+			// while the media player is on, as the lyrics are scrolled (where the sound would start).
+			progressTimer.IsEnabled = (playing || mediaOn) && IsAttachedToVisualTree();
 			var known = duration is { TotalSeconds: > 0 } && position != null;
 			progressRow.IsVisible = known || mediaOn;
 			if (!progressRow.IsVisible || draggingProgress)
@@ -404,13 +411,15 @@ namespace Lyrious.UILib.Setlists
 
 			if (!known)
 			{
-				// On, but not playing (yet): at the start; its length is known once it plays.
+				// On, but not playing (yet): where it would start (where the lyrics are), when that's
+				// known, else at the start. It can be moved along only while it plays.
 				ShowTuning();
+				var place = StoppedPlace?.Invoke();
 				progressSeconds = 0;
-				progressShare = 0;
+				progressShare = place is { } at && at.Duration.TotalSeconds > 0 ? Math.Clamp(at.Position / at.Duration, 0, 1) : 0;
 				ShowShare();
-				played.Text = Time(TimeSpan.Zero);
-				total.Text = "";
+				played.Text = Time(place?.Position ?? TimeSpan.Zero);
+				total.Text = place is { } shown ? Time(shown.Duration) : "";
 				return;
 			}
 
@@ -435,6 +444,7 @@ namespace Lyrious.UILib.Setlists
 		public void SetMediaOn(bool on)
 		{
 			mediaOn = on;
+			ShowNext();
 			ShowProgress();
 		}
 
@@ -578,6 +588,9 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
+		/// <summary>The band sync button, e.g. for a popup about it.</summary>
+		public Control BandSyncButton => bandSync;
+
 		/// <summary>Shows whether band sync is on, without raising <see cref="BandSyncToggled"/>.</summary>
 		public void SetBandSync(bool on)
 		{
@@ -670,8 +683,18 @@ namespace Lyrious.UILib.Setlists
 			return label;
 		}
 
-		/// <summary>The next button shows when there's a next song and it fits whole.</summary>
-		private void ShowNext() => next.IsVisible = hasNext && nextFits;
+		// Whether "No more songs" is due in the next button's place (after a setlist's last song).
+		private bool lastInSetlist;
+
+		/// <summary>
+		/// The next button shows when there's a next song and it fits whole, but not while the media player
+		/// is on (its progress has the room then); "No more songs" likewise.
+		/// </summary>
+		private void ShowNext()
+		{
+			next.IsVisible = hasNext && nextFits && !mediaOn;
+			noMoreSongs.IsVisible = !hasNext && lastInSetlist && !mediaOn;
+		}
 
 		/// <summary>Greys out the next song while playing: the song can't be changed then.</summary>
 		public void SetNextAllowed(bool allowed)
@@ -690,8 +713,8 @@ namespace Lyrious.UILib.Setlists
 		{
 			var nextSongName = nextSong?.Name;
 			hasNext = nextSong != null;
+			this.lastInSetlist = lastInSetlist;
 			ShowNext();
-			noMoreSongs.IsVisible = nextSong == null && lastInSetlist;
 			nextCard.Content = nextSong == null ? null : PageLayout.SongCard(nextSong, 14, 11, 9, tagsOnOneLine: true);
 			// No tooltip (the button shows it all); its name for screen readers.
 			var description = nextSongName == null ? L.T("Next song") : L.T("Next song: {0}", nextSongName);

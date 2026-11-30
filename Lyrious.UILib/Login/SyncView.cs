@@ -19,7 +19,7 @@ namespace Lyrious.UILib.Login
 	/// </summary>
 	public sealed class SyncView : UserControl
 	{
-		private const string CancelIcon = "M6,6 L18,18 M18,6 L6,18";
+		private static string CancelIcon => AppIcons.Load("close");
 
 		private readonly TextBox host;
 		private readonly ISetlistService? sync;

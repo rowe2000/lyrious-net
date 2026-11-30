@@ -22,7 +22,7 @@ namespace Lyrious.UILib.Setlists
 	/// </summary>
 	public sealed class GroupsView : UserControl
 	{
-		private const string RemoveIcon = "M6,6 L18,18 M18,6 L6,18";
+		private static string RemoveIcon => AppIcons.Load("close");
 
 		private readonly IReadOnlyDictionary<Guid, IReadOnlyList<GroupMember>> members;
 		private readonly Guid? currentGroupId;

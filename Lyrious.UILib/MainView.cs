@@ -11,10 +11,12 @@ namespace Lyrious.UILib
 {
 	/// <summary>
 	/// The app's main content. Desktop shows it inside <see cref="MainWindow"/>; single-view hosts
-	/// such as the browser, which have no windows, show it directly. It starts with onboarding
-	/// (login, or creating an account), then shows the signed-in app (<see cref="HomeView"/>).
-	/// Where the platform has a password store, it offers to save the password after login, logs in
-	/// with the saved password when the app starts, and fills in the login form from it.
+	/// such as the browser, which have no windows, show it directly. Without a saved login it starts
+	/// at the login form, whose ✕ goes on without an account (a guest's, on this device only).
+	/// Logging out goes back to using it without one. Where the platform has a password store, it
+	/// offers to save the password after login, logs in with the saved password when the app starts,
+	/// and fills in the login form from it. Logged out on all devices by a site manager, it forgets
+	/// the saved password and goes back to the login form.
 	/// </summary>
 	public class MainView : UserControl
 	{
@@ -26,11 +28,12 @@ namespace Lyrious.UILib
 		{
 			// Another language: the screens are made anew in it.
 			Localization.Language.Changed += Relocalize;
+			App.AuthService.LoggedOutEverywhere += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = LoggedOutEverywhereAsync());
 			_ = StartAsync();
 		}
 
 		// Who is logged in now (for making the screens anew in another language); null when no one is.
-		private (AuthenticatedUser User, SavedCredential Credential)? loggedIn;
+		private (AuthenticatedUser User, SavedCredential? Credential)? loggedIn;
 
 		// Waits for the lyrics to stop playing before the screens are made anew.
 		private Avalonia.Threading.DispatcherTimer? relocalizeTimer;
@@ -57,7 +60,14 @@ namespace Lyrious.UILib
 				// From Settings (where the language is chosen): back in Settings, in the new language.
 				var inSettings = home.IsShowingSettings;
 				home.Close();
-				ShowHome(session.User, session.Credential, skipOnboarding: true, openSettings: inSettings);
+				if (session.User.IsGuest)
+				{
+					ShowGuest(skipOnboarding: true, openSettings: inSettings);
+				}
+				else
+				{
+					ShowHome(session.User, session.Credential, skipOnboarding: true, openSettings: inSettings);
+				}
 			}
 			else if (loggedIn == null && Content is Login.RegisterView register)
 			{
@@ -81,7 +91,8 @@ namespace Lyrious.UILib
 		/// <summary>
 		/// At app start, logs in with the saved password if there is one, so the login form is
 		/// skipped. If that fails, the form is shown with the reason and the saved login filled in.
-		/// Only done at start: after logging out, the form is shown as usual.
+		/// Without a saved password, the login form (with the username last logged in with); its ✕
+		/// goes on without an account.
 		/// </summary>
 		private async Task StartAsync()
 		{
@@ -107,10 +118,17 @@ namespace Lyrious.UILib
 			string error;
 			try
 			{
-				var result = await App.AuthService.LoginAsync(saved.UserName, saved.Password);
+				var result = await App.AuthService.LoginAsync(saved.UserName, saved.Password, saved: true);
 				if (result.User is { } user)
 				{
 					ShowHome(user, saved);
+					return;
+				}
+
+				if (result.LoggedOutEverywhere)
+				{
+					await ForgetSavedPasswordAsync();
+					ShowLogin(result.Error, saved.UserName);
 					return;
 				}
 
@@ -129,10 +147,17 @@ namespace Lyrious.UILib
 
 		private static Control Splash(string text) => new SplashView(text);
 
+		/// <summary>The app used without an account: this device's own songs and setlists, no server.</summary>
+		private void ShowGuest(bool skipOnboarding = false, bool openSettings = false)
+		{
+			App.AuthService.StartGuestSession();
+			ShowHome(AuthenticatedUser.Guest, null, skipOnboarding, openSettings);
+		}
+
 		private void ShowLogin() => ShowLogin(null, null);
 
 		/// <param name="notice">A confirmation to show above the form, e.g. after a password reset.</param>
-		/// <param name="userName">Prefills the username field (and then no saved password is filled in).</param>
+		/// <param name="userName">Prefills the username field (and then no saved password is filled in); else the one last logged in with.</param>
 		/// <param name="fillInSaved">Whether to fill in the saved password (when no username is given).</param>
 		private LoginViewModel ShowLogin(string? notice, string? userName, bool fillInSaved = true)
 		{
@@ -144,7 +169,13 @@ namespace Lyrious.UILib
 				login.ShowNotice(notice, userName);
 			}
 
+			if (userName == null && App.Settings.Get(SettingKeys.LastUserName) is { Length: > 0 } last)
+			{
+				login.UserName = last;
+			}
+
 			var view = new LoginView(login);
+			view.GuestRequested += () => ShowGuest();
 			view.RegisterRequested += () => ShowRegister();
 			view.ForgotPasswordRequested += () => ShowForgotPassword(login.UserName);
 			Content = view;
@@ -171,8 +202,10 @@ namespace Lyrious.UILib
 				return;
 			}
 
-			// Don't overwrite what the user started typing while the store was being read.
-			if (savedCredential != null && login.UserName.Length == 0 && login.Password.Length == 0)
+			// Don't overwrite what the user started typing while the store was being read, nor the
+			// username filled in (the last one logged in with) with another one's saved login.
+			if (savedCredential != null && login.Password.Length == 0
+				&& (login.UserName.Length == 0 || string.Equals(login.UserName, savedCredential.UserName, StringComparison.OrdinalIgnoreCase)))
 			{
 				login.UserName = savedCredential.UserName;
 				login.Password = savedCredential.Password;
@@ -264,28 +297,81 @@ namespace Lyrious.UILib
 			Content = view;
 		}
 
-		private void ShowHome(AuthenticatedUser user, SavedCredential credential, bool skipOnboarding = false, bool openSettings = false)
+		/// <param name="credential">The login used; null when the app is used without an account.</param>
+		private void ShowHome(AuthenticatedUser user, SavedCredential? credential, bool skipOnboarding = false, bool openSettings = false)
 		{
 			loggedIn = (user, credential);
+			if (credential != null)
+			{
+				// Filled in on the login page next time, also after logging out.
+				App.Settings.Set(SettingKeys.LastUserName, credential.UserName);
+			}
+
 			var store = App.CredentialStore;
-			var home = new HomeView(user, App.SetlistService, offerForgetSavedPassword: store.CanForget && IsSavedFor(credential.UserName), skipOnboarding, openSettings);
+			var home = new HomeView(user, App.SetlistService, offerForgetSavedPassword: credential != null && store.CanForget && IsSavedFor(credential.UserName), skipOnboarding, openSettings);
 			// Keep a saved password working: replace it with the new one.
 			home.PasswordChanged += newPassword =>
 			{
-				if (IsSavedFor(credential.UserName))
+				if (credential != null && IsSavedFor(credential.UserName))
 				{
 					_ = SaveCredentialAsync(new SavedCredential(savedCredential!.UserName, newPassword));
 				}
 			};
 			home.ForgetSavedPasswordRequested += () => _ = ForgetSavedPasswordAsync();
 			home.SyncRequested += () => ShowSync(home);
+			// Logged out: the app goes on without an account, with this device's own songs.
 			home.LogOutRequested += () =>
 			{
 				loggedIn = null;
 				App.AuthService.LogOut();
-				ShowLogin(L.T("You've been logged out."), null);
+				ShowGuest();
+			};
+			home.LogInRequested += () =>
+			{
+				home.Close();
+				ShowLogin();
 			};
 			Content = home;
+		}
+
+		/// <summary>
+		/// A site manager logged the member out on all devices: the saved password is forgotten (where
+		/// the app can; a browser keeps it until the member removes it there) and the login form shown,
+		/// with their username.
+		/// </summary>
+		private async Task LoggedOutEverywhereAsync()
+		{
+			if (loggedIn is not { User.IsGuest: false } session)
+			{
+				return;
+			}
+
+			loggedIn = null;
+			if (Content is HomeView home)
+			{
+				home.Close();
+			}
+
+			// Only their saved password: the one saved here may be someone else's.
+			var userName = session.Credential?.UserName ?? session.User.UserName;
+			if (App.CredentialStore.CanForget)
+			{
+				try
+				{
+					savedCredential = await App.CredentialStore.LoadAsync();
+				}
+				catch (Exception)
+				{
+					savedCredential = null;
+				}
+
+				if (IsSavedFor(userName))
+				{
+					await ForgetSavedPasswordAsync();
+				}
+			}
+
+			ShowLogin(L.T("You've been logged out on all devices. Log in again with your password."), userName);
 		}
 
 		private async Task ForgetSavedPasswordAsync()

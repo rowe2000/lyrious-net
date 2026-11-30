@@ -32,23 +32,23 @@ namespace Lyrious.UILib.Setlists
 	/// </summary>
 	public sealed class HomeView : UserControl
 	{
-		private const string MenuIcon = "M4,7 H20 M4,12 H20 M4,17 H20";
+		private static string MenuIcon => AppIcons.Load("menu");
 		// A list icon: three lines with a dot in front of each.
-		private const string ListIcon = "M9,7 H20 M9,12 H20 M9,17 H20 M4.5,7 H5 M4.5,12 H5 M4.5,17 H5";
+		private static string ListIcon => AppIcons.Load("list");
 		private static string NoSong => L.T("Choose a song");
 
 		/// <summary>A page's room at the sides, clear of the drawer buttons over the top corners (4 of margin plus 40 wide).</summary>
 		internal static readonly Thickness PageMargin = new(44, 0);
 
-		private const string AddIcon = "M12,5 V19 M5,12 H19";
-		private const string CloseIcon = "M6,6 L18,18 M18,6 L6,18";
+		private static string AddIcon => AppIcons.Load("add");
+		private static string CloseIcon => AppIcons.Load("close");
 		// A magnifying glass: the lens and its handle.
-		private const string SearchIcon = AppIcons.Search;
+		private static string SearchIcon => AppIcons.Search;
 		// A pushpin: head, body widening to a base, and the needle.
-		private const string ToolsIcon = "M12,5 H12.01 M12,12 H12.01 M12,19 H12.01";
-		private const string MoveIcon = "M12,4 V20 M8,8 L12,4 L16,8 M8,16 L12,20 L16,16";
-		private const string ImportIcon = "M12,4 V15 M8,11 L12,15 L16,11 M5,19 H19";
-		private const string PinIcon = "M9,3 H15 M10,3 V9 L7,13 H17 L14,9 V3 M12,13 V21";
+		private static string ToolsIcon => AppIcons.Load("tools");
+		private static string MoveIcon => AppIcons.Load("move");
+		private static string ImportIcon => AppIcons.Load("import");
+		private static string PinIcon => AppIcons.Load("pin");
 
 		private readonly ISetlistService service;
 		private readonly TextBlock groupName = new() { Text = L.T("Choose a band"), FontSize = 18, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -153,6 +153,9 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Raised when the user wants to log out.</summary>
 		public event Action? LogOutRequested;
 
+		/// <summary>Raised when the user, using the app without an account, wants to log in.</summary>
+		public event Action? LogInRequested;
+
 		/// <summary>Raised when the user wants the password saved on this device removed.</summary>
 		public event Action? ForgetSavedPasswordRequested;
 
@@ -169,6 +172,12 @@ namespace Lyrious.UILib.Setlists
 		{
 			this.service = service;
 			this.user = user;
+			// Without an account there's no band to follow.
+			if (user.IsGuest)
+			{
+				bandSync = false;
+			}
+
 			this.openSettings = openSettings;
 			this.skipOnboarding = skipOnboarding;
 			this.offerForgetSavedPassword = offerForgetSavedPassword;
@@ -208,7 +217,17 @@ namespace Lyrious.UILib.Setlists
 					});
 				}
 			};
-			chooseGroupButton = DrawerPicker(L.T("Band"), groupName, L.T("Choose a band"), () => _ = RunAsync(ShowGroupsAsync));
+			chooseGroupButton = DrawerPicker(L.T("Band"), groupName, L.T("Choose a band"), () =>
+			{
+				if (user.IsGuest)
+				{
+					AskToLogIn(chooseGroupButton!, L.T("With an account you can make bands, invite the others and share songs and setlists with them. Log in to use bands."));
+				}
+				else
+				{
+					_ = RunAsync(ShowGroupsAsync);
+				}
+			});
 
 			var menuButton = IconButton(MenuIcon, L.T("Open menu"));
 			menuButton.HorizontalAlignment = HorizontalAlignment.Left;
@@ -278,6 +297,7 @@ namespace Lyrious.UILib.Setlists
 			playbackBar.PlayPauseRequested += () => PlayPause();
 			// The bar counter: the lyrics page's song, where it is.
 			playbackBar.BarAndBeat = () => (page.Content as LyricScrollView)?.BarAndBeat;
+			playbackBar.StoppedPlace = () => (page.Content as LyricScrollView)?.StoppedMediaPlace;
 			playbackBar.RestartRequested += () =>
 			{
 				(page.Content as LyricScrollView)?.ScrollToStart();
@@ -314,6 +334,12 @@ namespace Lyrious.UILib.Setlists
 			// Longclick on the globe: band sync on, with this member's setlist and song sent to the band.
 			playbackBar.BandSyncSendRequested += () =>
 			{
+				if (user.IsGuest)
+				{
+					AskToLogIn(playbackBar.BandSyncButton, BandSyncNeedsLogin);
+					return;
+				}
+
 				bandSync = true;
 				PlaybackSettings.BandSync = true;
 				playbackBar.SetBandSync(true);
@@ -323,6 +349,13 @@ namespace Lyrious.UILib.Setlists
 			};
 			playbackBar.BandSyncToggled += on =>
 			{
+				if (on && user.IsGuest)
+				{
+					playbackBar.SetBandSync(false);
+					AskToLogIn(playbackBar.BandSyncButton, BandSyncNeedsLogin);
+					return;
+				}
+
 				bandSync = on;
 				PlaybackSettings.BandSync = on;
 				if (on)
@@ -492,8 +525,17 @@ namespace Lyrious.UILib.Setlists
 			service.StatusChanged += OnStatusChanged;
 			service.JoinedGroupChanged += OnJoinedGroupChanged;
 			service.MySongSettingChanged += OnMySongSettingChanged;
-			// The user's colours, the same on all their devices.
-			UserSettings.Attach(service, user.UserName);
+			service.GuestDataMoved += OnGuestDataMoved;
+			// The user's colours, the same on all their devices (without an account, on this one only).
+			if (user.IsGuest)
+			{
+				UserSettings.Detach();
+			}
+			else
+			{
+				UserSettings.Attach(service, user.UserName);
+			}
+
 			OnStatusChanged();
 			_ = StartLiveUpdatesAsync();
 
@@ -531,6 +573,7 @@ namespace Lyrious.UILib.Setlists
 			// Logged out (or the app closing) while recording: what was recorded is kept.
 			_ = playRecorder?.StopAsync();
 			service.MySongSettingChanged -= OnMySongSettingChanged;
+			service.GuestDataMoved -= OnGuestDataMoved;
 			App.AuthService.SiteManagerChanged -= OnSiteManagerChanged;
 			UserSettings.Detach();
 			_ = service.StopLiveUpdatesAsync();
@@ -569,7 +612,7 @@ namespace Lyrious.UILib.Setlists
 		private void OnStatusChanged() => Dispatcher.UIThread.Post(() =>
 		{
 			var status = service.Status;
-			syncStatus.Text = SyncStatusText.Short(status);
+			syncStatus.Text = user.IsGuest ? L.T("Only on this device") : SyncStatusText.Short(status);
 			// Gone offline or back online: who's there is different.
 			if (status.Online != wasOnline)
 			{
@@ -1527,8 +1570,14 @@ namespace Lyrious.UILib.Setlists
 		private bool setlistToolboxOpen;
 		private const double ToolboxWidth = 56;
 
-		// While the right drawer's songs are being moved (the tools' Move songs): ends it, as its ✓ does.
-		private Action? endDrawerMove;
+		// While the right drawer's songs are being moved or removed (the tools' Move songs, Remove songs): ends it;
+		// true keeps the changes (as its ✓), false shows the songs as they were (as its ✕).
+		private Action<bool>? endDrawerMove;
+		// Songs are being removed in the right drawer (by swiping them): a swipe there doesn't close the drawer.
+		private bool drawerRemoving;
+		// The tools' Move songs and Remove songs, highlighted while their mode shows (see ShowDrawerModeTool).
+		private Button? moveTool;
+		private Button? removeTool;
 
 		/// <summary>
 		/// A drawer that slides over the page and would cover more than three quarters of the window
@@ -1552,11 +1601,50 @@ namespace Lyrious.UILib.Setlists
 				}
 			}
 
+			FitSetlistDrawerContent();
+		}
+
+		/// <summary>
+		/// The right drawer's songs as wide as the open drawer (the tools slide in over them). While they're
+		/// being moved or removed with the tools showing, the line with the hint and the ✓ ends at the tools,
+		/// so the ✓ isn't under them; the songs stay as they are, so nothing in the list moves.
+		/// </summary>
+		private void FitSetlistDrawerContent()
+		{
 			if (setlistDrawerContent != null)
 			{
 				setlistDrawerContent.Width = Math.Max(0, setlistDrawer.OpenPaneLength - 8);
 			}
+
+			if (setlistTitle.Parent is Grid titleRow)
+			{
+				titleRow.Margin = new Thickness(8, 0, setlistToolboxOpen && endDrawerMove != null ? ToolboxWidth : 0, 4);
+			}
 		}
+
+		/// <summary>
+		/// Shows the list (the songs, or them being moved or removed) in the right drawer's scrolling view.
+		/// The view, and the holder of the list in it, stay when one list takes another's place: a scrolling
+		/// view given new content scrolls back to the top, so changing the holder's list keeps the scrolling.
+		/// </summary>
+		private void ShowDrawerList(Control list)
+		{
+			if (setlistDrawerBody.Content is ScrollViewer { Content: Decorator holder })
+			{
+				holder.Child = list;
+			}
+			else
+			{
+				setlistDrawerBody.Content = new ScrollViewer { Content = new Decorator { Child = list } };
+			}
+		}
+
+		/// <summary>The room between the songs in the right drawer (also while they're moved or removed).</summary>
+		private const double DrawerSongSpacing = 4;
+
+		// While the right drawer's songs are moved or removed: ends that without keeping the changes, and
+		// without showing the songs again, as the other mode takes its place at once.
+		private Action? replaceDrawerMode;
 
 		/// <summary>A drawer, unpinned: it slides over the page and closes when tapping outside it.</summary>
 		private static SplitView Drawer(SplitViewPanePlacement placement, double width)
@@ -1849,6 +1937,12 @@ namespace Lyrious.UILib.Setlists
 			};
 			sync.Click += (_, _) =>
 			{
+				if (user.IsGuest)
+				{
+					AskToLogIn(sync, L.T("Syncing keeps your songs and setlists the same on all your devices, and safe on the server. Log in to sync."));
+					return;
+				}
+
 				// The host shows it (see ShowDrawerPage), as the other pages are shown.
 				OpenFromDrawer();
 				SyncRequested?.Invoke();
@@ -1860,9 +1954,19 @@ namespace Lyrious.UILib.Setlists
 			profile.Content = new StackPanel { Spacing = 2, Children = { new TextBlock { Text = L.T("Profile") }, memberName } };
 			profile.Click += (_, _) =>
 			{
+				if (user.IsGuest)
+				{
+					AskToLogIn(profile, L.T("You're using Lyrious without an account, so your songs and setlists are kept on this device only. Log in, or create an account, to have them on all your devices and use bands; they come along into your account."));
+					return;
+				}
+
 				OpenFromDrawer();
 				ShowProfile();
 			};
+			if (user.IsGuest)
+			{
+				memberName.Text = L.T("Not logged in");
+			}
 
 			var header = new StackPanel
 			{
@@ -1920,6 +2024,12 @@ namespace Lyrious.UILib.Setlists
 				var soundFiles = DrawerItem(L.T("Sound files"));
 				soundFiles.Click += (_, _) =>
 				{
+					if (user.IsGuest)
+					{
+						AskToLogIn(soundFiles, L.T("Sound files are kept on the server, so the whole band has them. Log in to use sound files."));
+						return;
+					}
+
 					OpenFromDrawer();
 					page.Content = new SoundFilesView(sounds, service);
 				};
@@ -2239,37 +2349,160 @@ namespace Lyrious.UILib.Setlists
 				Children = { titleRow, TopDocked(drawerTagFilter), setlistDrawerBody },
 			};
 
-			// Moving the songs, in the drawer as on the setlist page: the songs can be dragged where they
-			// go, each move saved at once; a ✓ in place of the tools (or Escape) ends it.
+			// Moving or removing the songs in the drawer (see StartMovingAsync, StartRemovingAsync): the list in
+			// place of the songs, its hint in place of the setlist's name, and a ✓ in place of the tools; its
+			// tool is highlighted meanwhile. Only the ✓ keeps the changes (save); any other ending (closing the
+			// tools or the drawer, Escape, another tool) shows the songs as they were before, as nothing was saved.
+			// The ✓ shows once there's something to keep: call the returned action at each change.
+			// The list goes in the drawer's own scrolling view in place of the songs (and they in place of it
+			// afterwards), so the scrolling stays as it is and nothing flickers.
+			Action EnterDrawerMode(Control list, string hint, string doneText, bool removing, Func<Task> save)
+			{
+				var done = PageLayout.OkButton(doneText);
+				done.VerticalAlignment = VerticalAlignment.Center;
+				done.IsVisible = false;
+
+				// Once only: the list taken away afterwards (e.g. by the next mode's list) ends nothing more.
+				var ended = false;
+				void End(bool keep, bool reload = true)
+				{
+					if (ended)
+					{
+						return;
+					}
+
+					ended = true;
+					endDrawerMove = null;
+					replaceDrawerMode = null;
+					drawerRemoving = false;
+					FitSetlistDrawerContent();
+					titleRow.Children.Remove(done);
+					titleRow.MinHeight = 0;
+					setlistTitle.FontWeight = FontWeight.Bold;
+					ShowDrawerModeTool();
+					buttons.IsVisible = true;
+					// The songs as they are now (changed, or as they were), the name in place of the hint.
+					setlistTitle.Text = currentSetlist?.Name ?? setlistTitle.Text;
+					if (!reload)
+					{
+						return;
+					}
+
+					_ = RunAsync(async () =>
+					{
+						if (keep)
+						{
+							await save();
+						}
+
+						await LoadSetlistDrawerAsync();
+					});
+				}
+
+				done.Click += (_, _) => End(true);
+				// Taken away some other way (the app left), it's as cancelled.
+				list.DetachedFromVisualTree += (_, _) => End(false);
+				endDrawerMove = keep => End(keep);
+				replaceDrawerMode = () => End(false, reload: false);
+				drawerRemoving = removing;
+				Grid.SetColumn(done, 1);
+				// The hint's line as high as with the tools beside the name, also before the ✓ shows.
+				titleRow.MinHeight = buttons.Bounds.Height;
+				buttons.IsVisible = false;
+				titleRow.Children.Add(done);
+				ShowDrawerModeTool();
+				// The hint in plain text (the name is bold), in the middle of the line's height.
+				setlistTitle.Text = hint;
+				setlistTitle.FontWeight = FontWeight.Normal;
+				ShowDrawerList(list);
+
+				FitSetlistDrawerContent();
+				return () => done.IsVisible = true;
+			}
+
+			// The same tool pressed again ends its mode, without keeping the changes. True when it did.
+			bool EndSameDrawerMode(bool removing)
+			{
+				if (endDrawerMove == null || drawerRemoving != removing)
+				{
+					return false;
+				}
+
+				endDrawerMove(false);
+				return true;
+			}
+
+			// Moving the songs, in the drawer as on the setlist page: the songs are dragged where they go;
+			// the new order is saved with the ✓ (see EnterDrawerMode). The tools stay, to switch or end it.
 			async Task StartMovingAsync()
 			{
-				if (currentGroup is not { } group || currentSetlist is not { } setlist || endDrawerMove != null)
+				if (EndSameDrawerMode(removing: false) || currentGroup is null || currentSetlist is not { } setlist)
 				{
 					return;
 				}
 
-				ShowSetlistToolbox(false);
 				ShowSearch(false);
 				var entries = await EntriesAsync(setlist);
-				var moving = new SetlistMoveList(entries, currentEntryId, currentEntryId);
-				moving.Moved += order => _ = RunAsync(() => service.MoveSongsAsync(setlist.Id, order.Select(entry => entry.Id).ToList()));
-				Button? done = null;
-				done = moving.DoneButton(() =>
+				// The other mode, if it shows, gives way to this one at once (its changes not kept); a load of
+				// the drawer's songs still going doesn't take this one's place.
+				replaceDrawerMode?.Invoke();
+				++drawerLoad;
+				// The songs as the drawer shows them, each with the move symbol (none taken into view first).
+				var moving = new SetlistMoveList(entries, null, currentEntryId, (entry, icon) => RoundedHighlight(DrawerSongButton(entry, icon)), DrawerSongSpacing, scrolls: false);
+				IReadOnlyList<SetlistEntry>? order = null;
+				Action? changed = null;
+				moving.Moved += moved =>
 				{
-					endDrawerMove = null;
-					titleRow.Children.Remove(done!);
-					buttons.IsVisible = true;
-					// The songs in their new order, the name in place of the hint.
-					drawerSetlistId = null;
-					_ = LoadSetlistDrawerAsync(centerSong: true);
+					order = moved;
+					changed?.Invoke();
+				};
+				changed = EnterDrawerMode(moving, moving.Hint, L.T("Done moving songs"), removing: false, async () =>
+				{
+					if (order != null)
+					{
+						await service.MoveSongsAsync(setlist.Id, order.Select(entry => entry.Id).ToList());
+						if (setlist.Id == currentSetlist?.Id)
+						{
+							await UpdatePlaybackNavigationAsync();
+						}
+					}
 				});
-				endDrawerMove = () => done.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-				Grid.SetColumn(done, 1);
-				buttons.IsVisible = false;
-				titleRow.Children.Add(done);
-				// How to move them, in place of the setlist's name.
-				setlistTitle.Text = moving.Hint;
-				setlistDrawerBody.Content = moving;
+			}
+
+			// Removing songs, in the drawer: a song swiped sideways turns red and, swiped on, leaves the list;
+			// they're taken out of the setlist with the ✓ (see EnterDrawerMode).
+			async Task StartRemovingAsync()
+			{
+				if (EndSameDrawerMode(removing: true) || currentGroup is null || currentSetlist is not { } setlist)
+				{
+					return;
+				}
+
+				ShowSearch(false);
+				var entries = await EntriesAsync(setlist);
+				replaceDrawerMode?.Invoke();
+				++drawerLoad;
+				var removing = new SetlistRemoveList(entries, (entry, icon) => RoundedHighlight(DrawerSongButton(entry, icon)), DrawerSongSpacing);
+				var removed = new List<Guid>();
+				Action? changed = null;
+				removing.Removed += entry =>
+				{
+					removed.Add(entry.Id);
+					changed?.Invoke();
+				};
+				changed = EnterDrawerMode(removing, removing.Hint, L.T("Done removing songs"), removing: true, async () =>
+				{
+					foreach (var entryId in removed)
+					{
+						await service.RemoveEntryAsync(entryId);
+					}
+
+					// The next song in the playback bar is the one after it now.
+					if (removed.Count > 0 && setlist.Id == currentSetlist?.Id)
+					{
+						await UpdatePlaybackNavigationAsync();
+					}
+				});
 			}
 
 			// While moving the songs, a song let go doesn't close the drawer: the list puts it in its new
@@ -2298,10 +2531,10 @@ namespace Lyrious.UILib.Setlists
 			setlistDrawer.PaneClosed += (_, _) =>
 			{
 				ShowSetlistToolbox(false, at: false);
-				endDrawerMove?.Invoke();
+				endDrawerMove?.Invoke(false);
 			};
 
-			setlistToolbox.Child = SetlistToolboxContent(() => _ = RunAsync(StartMovingAsync));
+			setlistToolbox.Child = SetlistToolboxContent(() => _ = RunAsync(StartMovingAsync), () => _ = RunAsync(StartRemovingAsync));
 			setlistToolbox.Bind(Border.BackgroundProperty, setlistToolbox.GetResourceObservable(LyriousTheme.DrawerBrush));
 			setlistToolbox.BoxShadow = SlideShadow;
 			setlistToolbox.RenderTransform = setlistToolboxShift;
@@ -2317,11 +2550,14 @@ namespace Lyrious.UILib.Setlists
 
 		/// <summary>
 		/// The setlist's tools, over the right side of the right drawer, as icons (each one's name is its
-		/// tooltip): move its songs, and add songs to it (the ways of the setlist page's "+"). A › at the top
-		/// closes them; so does choosing one.
+		/// tooltip): choose another of the band's setlists (a dropdown), move its songs, remove songs, and add
+		/// songs to it (the ways of the setlist page's "+"). A › at the top closes them; so does choosing one,
+		/// except moving and removing songs: they stay open beside the songs then, and the same tool
+		/// again ends that (the other one switches to it).
 		/// </summary>
 		/// <param name="startMoving">Moves the setlist's songs in the drawer.</param>
-		private Control SetlistToolboxContent(Action startMoving)
+		/// <param name="startRemoving">Removes songs from the setlist in the drawer, by swiping them away.</param>
+		private Control SetlistToolboxContent(Action startMoving, Action startRemoving)
 		{
 			Button Tool(string icon, string text, Action run)
 			{
@@ -2337,7 +2573,43 @@ namespace Lyrious.UILib.Setlists
 			close.HorizontalAlignment = HorizontalAlignment.Center;
 			close.Click += (_, _) => ShowSetlistToolbox(false);
 
-			var tools = new StackPanel { Spacing = 4, Children = { close, Tool(MoveIcon, L.T("Move songs"), startMoving) } };
+			// Another of the band's setlists in the drawer: a dropdown of them, the current one checked.
+			var choose = Tool(AppIcons.Setlist, L.T("Choose setlist…"), () => { });
+			choose.Click += (_, _) => _ = RunAsync(async () =>
+			{
+				if (currentGroup is not { } group)
+				{
+					return;
+				}
+
+				var menu = new MenuFlyout { Placement = PlacementMode.LeftEdgeAlignedTop };
+				var setlists = (await service.GetSetlistsAsync(group.Id)).Where(setlist => !IsSongbookSetlist(setlist)).ToList();
+				if (setlists.Count == 0)
+				{
+					menu.Items.Add(new MenuItem { Header = L.T("The band has no setlists yet."), IsEnabled = false });
+				}
+
+				foreach (var setlist in setlists)
+				{
+					var item = new MenuItem { Header = setlist.Name, ToggleType = MenuItemToggleType.Radio, IsChecked = setlist.Id == currentSetlist?.Id };
+					item.Click += (_, _) =>
+					{
+						ShowSetlistToolbox(false);
+						endDrawerMove?.Invoke(false);
+						if (setlist.Id != currentSetlist?.Id)
+						{
+							_ = RunAsync(() => ChooseSetlistAsync(group, setlist));
+						}
+					};
+					menu.Items.Add(item);
+				}
+
+				menu.ShowAt(choose);
+			});
+
+			moveTool = Tool(MoveIcon, L.T("Move songs"), startMoving);
+			removeTool = Tool(AppIcons.Trash, L.T("Remove songs"), startRemoving);
+			var tools = new StackPanel { Spacing = 4, Children = { close, choose, moveTool, removeTool } };
 			var icons = new[] { AppIcons.Songbook, AddIcon, ImportIcon, AppIcons.FindOnline };
 			var ways = AddSongWays();
 			for (var i = 0; i < ways.Count; i++)
@@ -2348,6 +2620,7 @@ namespace Lyrious.UILib.Setlists
 					if (currentGroup is { } group && currentSetlist is { } setlist)
 					{
 						ShowSetlistToolbox(false);
+						endDrawerMove?.Invoke(false);
 						CloseUnlessPinned(setlistDrawer);
 						_ = add(group, setlist);
 					}
@@ -2357,8 +2630,45 @@ namespace Lyrious.UILib.Setlists
 			return new ScrollViewer { Content = tools, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
 		}
 
+		/// <summary>Highlights the tool whose mode shows in the right drawer (Move songs or Remove songs), and only it.</summary>
+		private void ShowDrawerModeTool()
+		{
+			foreach (var (tool, on) in new[] { (moveTool, endDrawerMove != null && !drawerRemoving), (removeTool, endDrawerMove != null && drawerRemoving) })
+			{
+				if (on)
+				{
+					tool?.Classes.Add("accent");
+				}
+				else
+				{
+					tool?.Classes.Remove("accent");
+				}
+			}
+		}
+
 		/// <summary>
-		/// Slides the setlist's tools in over the right drawer, or away (the drawer stays as it is). While
+		/// Makes the setlist the current one, from the right drawer's tools: the drawer shows its songs
+		/// (the current song stays current when it's among them), and with band sync on the band follows.
+		/// </summary>
+		private async Task ChooseSetlistAsync(GroupSummary group, SetlistSummary setlist)
+		{
+			var entries = await service.GetEntriesAsync(setlist.Id);
+			if (bandSync)
+			{
+				await service.SelectSetlistAsync(group.Id, setlist.Id);
+			}
+
+			SetCurrentSetlist(setlist);
+			playbackEntries = entries;
+			currentEntryId = currentSongId is { } songId && entries.FirstOrDefault(entry => entry.Song.Id == songId) is { } current ? current.Id : null;
+			_ = UpdatePlaybackNavigationAsync();
+			RefreshSetlistDrawer(reload: true);
+			_ = LoadSetlistDrawerAsync(centerSong: true);
+		}
+
+		/// <summary>
+		/// Slides the setlist's tools in over the right drawer, or away (the drawer stays as it is; moving or
+		/// removing its songs is cancelled). While
 		/// they show, choosing a song doesn't close the drawer; a tap or a swipe out beside it closes both.
 		/// </summary>
 		/// <param name="at">False: at once, without sliding (e.g. when the drawer has closed).</param>
@@ -2369,7 +2679,14 @@ namespace Lyrious.UILib.Setlists
 				return;
 			}
 
+			// Closing the tools while moving or removing songs cancels that: the songs stay as they were.
+			if (!open)
+			{
+				endDrawerMove?.Invoke(false);
+			}
+
 			setlistToolboxOpen = open;
+			FitSetlistDrawerContent();
 			var hidden = ToolboxWidth + 24; // With its shadow.
 			if (open)
 			{
@@ -2442,7 +2759,7 @@ namespace Lyrious.UILib.Setlists
 					return;
 				}
 
-				var list = new StackPanel { Spacing = 4 };
+				var list = new StackPanel { Spacing = DrawerSongSpacing };
 				foreach (var entry in entries)
 				{
 					var row = RoundedHighlight(SongRow(group, setlist, entry));
@@ -2454,14 +2771,7 @@ namespace Lyrious.UILib.Setlists
 				ShowDrawerTags(entries.Select(entry => entry.Song));
 				FilterDrawerSongs();
 
-				if (sameSetlist && setlistDrawerBody.Content is ScrollViewer scroller)
-				{
-					scroller.Content = list;
-				}
-				else
-				{
-					setlistDrawerBody.Content = new ScrollViewer { Content = list };
-				}
+				ShowDrawerList(list);
 
 				if (centerSong)
 				{
@@ -2594,7 +2904,7 @@ namespace Lyrious.UILib.Setlists
 
 		/// <summary>The first song listed in the right drawer (the first found, while searching).</summary>
 		private Button? FirstDrawerSongShown()
-			=> setlistDrawerBody.Content is ScrollViewer { Content: Panel list } ? list.Children.OfType<Button>().FirstOrDefault(row => row.IsVisible) : null;
+			=> setlistDrawerBody.Content is ScrollViewer { Content: Decorator { Child: Panel list } } ? list.Children.OfType<Button>().FirstOrDefault(row => row.IsVisible) : null;
 
 		/// <summary>
 		/// Keeps the setlist drawer in step with the page. When only the song changed within the
@@ -2632,19 +2942,7 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>One song in the right drawer: its name, then its tags (at the left) and tempo, beat and key (at the right); the current song is highlighted.</summary>
 		private Button SongRow(GroupSummary group, SetlistSummary setlist, SetlistEntry entry)
 		{
-			var content = PageLayout.SongCard(entry.Song, 18, 13, 11);
-
-			var row = new Button
-			{
-				Content = content,
-				HorizontalAlignment = HorizontalAlignment.Stretch,
-				HorizontalContentAlignment = HorizontalAlignment.Stretch,
-				Padding = new Thickness(10, 5),
-			};
-			if (entry.Id == currentEntryId)
-			{
-				row.Classes.Add("accent");
-			}
+			var row = DrawerSongButton(entry);
 
 			row.Click += (_, _) =>
 			{
@@ -2668,6 +2966,30 @@ namespace Lyrious.UILib.Setlists
 					chosenInDrawer = false;
 				}
 			};
+			return row;
+		}
+
+		/// <summary>
+		/// A song as the right drawer shows it: its card in a list button, highlighted when it's the current
+		/// song. With an <paramref name="icon"/> (moving or removing songs) the icon is in front of it and
+		/// the button isn't pressable (the list handles the drag or swipe).
+		/// </summary>
+		private Button DrawerSongButton(SetlistEntry entry, Control? icon = null)
+		{
+			var card = PageLayout.SongCard(entry.Song, 18, 13, 11);
+			var row = new Button
+			{
+				Content = icon == null ? card : new DockPanel { Children = { icon, card } },
+				HorizontalAlignment = HorizontalAlignment.Stretch,
+				HorizontalContentAlignment = HorizontalAlignment.Stretch,
+				Padding = new Thickness(10, 5),
+				IsHitTestVisible = icon == null,
+			};
+			if (entry.Id == currentEntryId)
+			{
+				row.Classes.Add("accent");
+			}
+
 			return row;
 		}
 
@@ -2940,6 +3262,7 @@ namespace Lyrious.UILib.Setlists
 			return RunAsync(async () =>
 			{
 				await OpenStartPageAsync();
+				OnGuestDataMoved();
 				if (openSettings)
 				{
 					ShowSettings(); // Back where it was made anew from (its ✕ goes to the start page).
@@ -2951,6 +3274,19 @@ namespace Lyrious.UILib.Setlists
 				}
 			});
 		}
+
+		/// <summary>
+		/// What was made on this device without an account has moved into the member's account: they're
+		/// told so (once, also when it happened before this view was there, e.g. while saving the password).
+		/// </summary>
+		private void OnGuestDataMoved() => Dispatcher.UIThread.Post(() =>
+		{
+			if (service.TakeGuestDataMoved() is { } moved)
+			{
+				ShowNotice(L.T("Your songs and setlists from this device are now in your account ({0}, {1}).",
+					L.Plural(moved.Songs, "{0} song", "{0} songs"), L.Plural(moved.Setlists, "{0} setlist", "{0} setlists")));
+			}
+		});
 
 		// Made anew (e.g. in another language): no screen of what's new.
 		private readonly bool skipOnboarding;
@@ -3787,9 +4123,9 @@ namespace Lyrious.UILib.Setlists
 			var names = songbook.Select(song => song.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
 			var addText = addToSetlist == null ? L.T("Add to songbook") : L.T("Add to {0}", addToSetlist.Name);
 			var view = new InternetSongView(query => service.SearchInternetAsync(query), names, addText,
-				service.CanSearchUltimateGuitar ? query => service.SearchUltimateGuitarAsync(query) : null,
+				query => service.SearchUltimateGuitarAsync(query),
 				link => service.GetUltimateGuitarTabAsync(link),
-				service.CanSearchUltimateGuitar ? query => service.SearchLyricsComAsync(query) : null,
+				query => service.SearchLyricsComAsync(query),
 				link => service.GetLyricsComLyricsAsync(link));
 			view.AddRequested += found => _ = RunAsync(async () =>
 			{
@@ -4000,7 +4336,9 @@ namespace Lyrious.UILib.Setlists
 				{
 					playbackBar.SetPlaying(view.IsAutoScrolling);
 					playbackBar.SetNextAllowed(!view.IsAutoScrolling);
-					SetFocusMode(view.IsAutoScrolling);
+					// Playing goes to focus mode, but not with the media player on: its progress, speed
+					// and pitch stay in reach on the playback toolbar.
+					SetFocusMode(view.IsAutoScrolling && view.ActiveSound == null);
 
 					// The band changed song while this was playing: follow now that it has stopped.
 					if (!view.IsAutoScrolling && pendingFollow is { } follow)
@@ -4234,6 +4572,12 @@ namespace Lyrious.UILib.Setlists
 			if (!byTouchpad && ClosableBy(e, menuDrawer))
 			{
 				swipe = new SwipeState(e.Pointer, start, 0, e.Timestamp, close: -1);
+				return;
+			}
+
+			// Removing songs: a swipe on the drawer takes a song out, it doesn't close the drawer or open its tools.
+			if (drawerRemoving && OnPane(e, setlistDrawer))
+			{
 				return;
 			}
 
@@ -5265,6 +5609,19 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
+		private static string BandSyncNeedsLogin => L.T("Band sync lets the band follow your setlist, song and scrolling live. Log in to use it.");
+
+		/// <summary>
+		/// Something that needs an account, wanted without one: a popup at <paramref name="anchor"/>
+		/// says what it's for, with a way to log in (the host shows the login page then).
+		/// </summary>
+		private void AskToLogIn(Control anchor, string text) => LoginPopup.Show(anchor, text, () =>
+		{
+			menuDrawer.IsPaneOpen = false;
+			StopLiveUpdates();
+			LogInRequested?.Invoke();
+		});
+
 		/// <summary>Logs out (the Profile page's tool): the drawer closes, live updates stop, and the host shows the login.</summary>
 		private void LogOut()
 		{
@@ -5282,9 +5639,9 @@ namespace Lyrious.UILib.Setlists
 		{
 			var names = (await service.GetSongbookSongsAsync(groupId)).Select(song => song.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
 			var view = new InternetSongView(query => service.SearchInternetAsync(query), names, L.T("Add to this song"),
-				service.CanSearchUltimateGuitar ? query => service.SearchUltimateGuitarAsync(query) : null,
+				query => service.SearchUltimateGuitarAsync(query),
 				link => service.GetUltimateGuitarTabAsync(link),
-				service.CanSearchUltimateGuitar ? query => service.SearchLyricsComAsync(query) : null,
+				query => service.SearchLyricsComAsync(query),
 				link => service.GetLyricsComLyricsAsync(link));
 			view.AddRequested += found =>
 			{
@@ -5333,7 +5690,7 @@ namespace Lyrious.UILib.Setlists
 
 		private async Task ImportSpotifyAsync(GroupSummary group, string kind, string id)
 		{
-			if (!service.CanSearchUltimateGuitar)
+			if (!service.CanReadSpotify)
 			{
 				ShowNotice(L.T("Spotify can't be read from a browser: drop the link in the Lyrious app on a computer, phone or tablet."));
 				return;

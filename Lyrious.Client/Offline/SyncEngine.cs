@@ -75,6 +75,12 @@ internal sealed class SyncEngine
         await running.WaitAsync();
         try
         {
+            if (auth.IsGuest)
+            {
+                KeepOnDevice(cache);
+                return true;
+            }
+
             var wasOnline = Online;
             // Make sure it's the Lyrious server answering before sending anything: something else on
             // the address could answer every change with an error, and they'd be dropped as refused.
@@ -124,7 +130,8 @@ internal sealed class SyncEngine
     public async Task PushAsync(EntityCache cache)
     {
         StatusChanged?.Invoke();
-        if (!Online || !sends())
+        // (Without an account there's no server to be offline from.)
+        if ((!Online && !auth.IsGuest) || !sends())
         {
             return;
         }
@@ -132,6 +139,12 @@ internal sealed class SyncEngine
         await running.WaitAsync();
         try
         {
+            if (auth.IsGuest)
+            {
+                KeepOnDevice(cache);
+                return;
+            }
+
             // With the live connection up it's the Lyrious server answering (its hub took our login),
             // so the extra round trip to check is skipped: changes go out at once.
             if (connectionId() == null && !await auth.IsServerUpAsync())
@@ -156,6 +169,26 @@ internal sealed class SyncEngine
             running.Release();
             StatusChanged?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Without an account there's no server to send the changes to: they're kept on this device as
+    /// if sent, so nothing shows as waiting (and the app's other instances are told, as after a send).
+    /// </summary>
+    private void KeepOnDevice(EntityCache cache)
+    {
+        if (!sends())
+        {
+            return;
+        }
+
+        while (cache.Peek() is { } change)
+        {
+            cache.Complete(change, null);
+            Completed?.Invoke(change, null);
+        }
+
+        SetOnline();
     }
 
     /// <summary>Stops trying to reach the server (on logout).</summary>
@@ -336,6 +369,11 @@ internal sealed class SyncEngine
     /// <summary>The server's stored copy of an entity (e.g. after a write, for the cache); null if it can't be had right now.</summary>
     internal async Task<JsonObject?> TryGetAsync(string type, Guid id)
     {
+        if (auth.IsGuest)
+        {
+            return null;
+        }
+
         try
         {
             using var response = await SendAsync(HttpMethod.Get, $"api/{type}/{id}");

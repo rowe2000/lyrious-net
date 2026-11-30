@@ -32,13 +32,13 @@ namespace Lyrious.UILib.Setlists
 	public sealed partial class LyricScrollView : UserControl
 	{
 		// A pencil: the body, its tip, and the line where the tip meets the body.
-		private const string EditIcon = "M4,20 L8,19 L19,8 L16,5 L5,16 Z M14,7 L17,10";
-		private const string CancelIcon = "M6,6 L18,18 M18,6 L6,18";
+		private static string EditIcon => AppIcons.Load("edit");
+		private static string CancelIcon => AppIcons.Load("close");
 		// A grid of three columns: the chord grid.
-		private const string ChordGridIcon = "M4,5 H20 V19 H4 Z M9.3,5 V19 M14.7,5 V19";
+		private static string ChordGridIcon => AppIcons.Load("chord-grid");
 		// The transpose button's icon: a sharp (x 5–11) and a flat (x 15–19) a couple of pixels apart, as tall
 		// as the grid icon and as wide as it's tall (with the round line ends, 4–20 both ways).
-		private const string TransposeIcon = "M7,5 V19 M9.4,5 V19 M5,10.6 L11,9.4 M5,15 L11,13.8 M15,5 V19 C17,18.3 19,16.8 19,14.8 C19,12.8 17,12.2 15,13.8";
+		private static string TransposeIcon => AppIcons.Load("transpose");
 
 		/// <summary>The most the server stores for a song's name and lyrics.</summary>
 		private const int MaxNameLength = 100;
@@ -537,8 +537,8 @@ namespace Lyrious.UILib.Setlists
 				};
 			}
 
-			var down = StepButton("M6,12 H18");
-			var up = StepButton("M12,6 V18 M6,12 H18");
+			var down = StepButton(AppIcons.Load("step-down"));
+			var up = StepButton(AppIcons.Load("step-up"));
 			var reset = new Button { Content = L.T("Reset"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
 			var title = new TextBlock { FontWeight = FontWeight.SemiBold };
 			// On or off, the value kept (as holding the toolbar button does).
@@ -2535,8 +2535,8 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		// The editor's tools for all chords a semitone down and up: a minus and a plus.
-		private const string MinusIcon = "M5,12 H19";
-		private const string PlusIcon = "M12,5 V19 M5,12 H19";
+		private static string MinusIcon => AppIcons.Load("minus");
+		private static string PlusIcon => AppIcons.Load("add");
 
 		// Time and bar marks at a line's start ("[1:23]", "[12]", "[+1]", one or more), with the spaces after them.
 		[System.Text.RegularExpressions.GeneratedRegex(@"^\s*(?:\[(?:\+?\d+(?::\d+(?:\.\d+)?)?)\]\s*)+")]
@@ -2757,9 +2757,10 @@ namespace Lyrious.UILib.Setlists
 				var sound = MediaLinks.SoundOf(link);
 				var uri = MediaLinks.Parse(link);
 				var site = sound != null ? MediaSite.Sound : MediaLinks.SiteOf(uri);
-				var playing = sound != null && sounds?.Playing == sound.Id;
 				var active = sound != null && ActiveSound?.Id == sound.Id;
-				button.Content = ToolbarMediaIcon(MediaLinks.Icon(site, playing));
+				// The sound's waveform also while it plays (not a stop sign): its click turns the media
+				// player on or off, and the highlight already says it's the one that plays.
+				button.Content = ToolbarMediaIcon(MediaLinks.Icon(site));
 				// The sound the media player is on for: a highlighted button (the highlight's fill, darker or
 				// lighter when pointed at, and the colour for its icon on it), instead of a see-through one.
 				if (active)
@@ -3089,21 +3090,23 @@ namespace Lyrious.UILib.Setlists
 
 		/// <summary>
 		/// A sound file's button: turns the media player on for that sound, or off when it's on for it
-		/// already (stopping it, if it plays). On while the lyrics scroll, the sound starts at once.
+		/// already. While the lyrics scroll, turning it off only stops the sound (the lyrics play on from
+		/// where they are, by their clock), and turning it on starts the sound at once, where the lyrics
+		/// are (see <see cref="StartMediaAsync"/>).
 		/// </summary>
 		private void ToggleMedia(SoundFile sound)
 		{
 			if (ActiveSound?.Id == sound.Id)
 			{
 				mediaOn = false;
-				StopMedia();
+				StopMediaOnly();
 			}
 			else
 			{
-				// Another of the song's sounds playing stops (and the lyrics with it); press play for this one.
+				// Another of the song's sounds playing stops; while the lyrics scroll, this one starts instead.
 				if (SongSoundPlays && App.SoundStore?.Playing != sound.Id)
 				{
-					StopMedia();
+					StopMediaOnly();
 				}
 
 				pickedSoundId = sound.Id;
@@ -3139,6 +3142,7 @@ namespace Lyrious.UILib.Setlists
 				{
 					if (here != null)
 					{
+						_ = LearnSoundLengthAsync(sound, sounds);
 						return;
 					}
 				}
@@ -3148,7 +3152,55 @@ namespace Lyrious.UILib.Setlists
 				System.Diagnostics.Debug.WriteLine($"Couldn't open {sound.Name}: {ex.Message}");
 			}
 
-			await DownloadSoundAsync(sound);
+			if (await DownloadSoundAsync(sound))
+			{
+				_ = LearnSoundLengthAsync(sound, sounds);
+			}
+		}
+
+		// How long the sound files are (seconds), by id: learnt once (decoded, or while one plays), for
+		// the playback toolbar to show where a sound would start before it plays.
+		private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, double> soundLengths = new();
+
+		/// <summary>Learns how long the sound file is (decoding it, once), then tells the toolbar (see <see cref="StoppedMediaPlace"/>).</summary>
+		private async Task LearnSoundLengthAsync(SoundFile sound, ISoundStore sounds)
+		{
+			if (soundLengths.ContainsKey(sound.Id))
+			{
+				return;
+			}
+
+			try
+			{
+				if (await sounds.ReadWaveAsync(sound.Id) is { Seconds: > 0 } wave)
+				{
+					soundLengths[sound.Id] = wave.Seconds;
+					Dispatcher.UIThread.Post(() => MediaChanged?.Invoke());
+				}
+			}
+			catch (Exception ex)
+			{
+				System.Diagnostics.Debug.WriteLine($"Couldn't read how long {sound.Name} is: {ex.Message}");
+			}
+		}
+
+		/// <summary>
+		/// While the media player is on for the song but its sound file doesn't play: where in the sound
+		/// it would start (where the lyrics are, see <see cref="StartMediaAsync"/>) and how long the sound
+		/// is, for the playback toolbar. Null while it plays, or when that isn't known (yet).
+		/// </summary>
+		public (TimeSpan Position, TimeSpan Duration)? StoppedMediaPlace
+		{
+			get
+			{
+				if (SongSoundPlays || ActiveSound is not { } sound || !soundLengths.TryGetValue(sound.Id, out var length)
+					|| SoundPlaceOfLyrics(sound, length) is not { } place)
+				{
+					return null;
+				}
+
+				return (TimeSpan.FromSeconds(Math.Clamp(place, 0, length)), TimeSpan.FromSeconds(length));
+			}
 		}
 
 		/// <summary>
@@ -3185,8 +3237,9 @@ namespace Lyrious.UILib.Setlists
 
 		/// <summary>
 		/// Pressing play: starts the song's sound file too, when the media player is on for it (see
-		/// <see cref="ActiveSound"/>), on from where it stopped. One added on another device is fetched
-		/// from the server first. Nothing when one of its sounds plays already.
+		/// <see cref="ActiveSound"/>), at the place in it where the lyrics are, so the two play in step;
+		/// where that isn't known, on from where it stopped. One added on another device is fetched from
+		/// the server first. Nothing when one of its sounds plays already.
 		/// </summary>
 		public async Task StartMediaAsync()
 		{
@@ -3203,6 +3256,18 @@ namespace Lyrious.UILib.Setlists
 				}
 
 				startedSound = true;
+				if (await SoundPlaceOfLyricsAsync(sound, sounds) is { } place)
+				{
+					// Where the lyrics are: the place remembered from before no longer counts.
+					if (soundResume?.SongId == song.Id)
+					{
+						soundResume = null;
+					}
+
+					sounds.Seek(TimeSpan.FromSeconds(place));
+					return;
+				}
+
 				PlayOnFromRemembered(sound);
 				// From where the song starts in it (unless it played on from later).
 				if (sound.Start is { } start && (sounds.Position is not { } at || at.TotalSeconds < start))
@@ -3246,8 +3311,82 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
+		/// <summary>
+		/// Stops the song's sound file without stopping the lyrics: they play on by their clock from where
+		/// the sound had them, and the stop isn't told as one that ends the playing (see <see cref="MediaPlayingChanged"/>).
+		/// </summary>
+		private void StopMediaOnly()
+		{
+			if (!SongSoundPlays)
+			{
+				return;
+			}
+
+			// The clock goes on from where the sound is: timed lyrics by its time, the others from here.
+			if (IsTimed && SongSoundSeconds is { } seconds)
+			{
+				playbackStart = seconds - ScrollSeconds;
+			}
+
+			lastStepSeconds = ScrollSeconds;
+			scrollPosition = null;
+			StopMedia();
+			songSoundPlayed = false;
+		}
+
 		/// <summary>The lyrics were scrolled by hand: they stay there a moment before following the sound file again.</summary>
 		private void ScrolledByHand() => handScrolledAt = Environment.TickCount64;
+
+		/// <summary>
+		/// The place in the sound file (seconds from its start) where the lyrics are now, the way
+		/// <see cref="FollowMedia"/> maps the sound to the lyrics: by the song's clock or timeline when it
+		/// has time tags (counted from where the song starts in the sound), else by how far down the
+		/// lyrics are, between where the song starts and stops in it. Null when that isn't known (the
+		/// sound's length still unknown a moment after it started).
+		/// </summary>
+		private async Task<double?> SoundPlaceOfLyricsAsync(SoundFile sound, ISoundStore sounds)
+		{
+			// Without time tags the length is needed (unless the song's stop is set): the player knows it soon after starting.
+			for (var tries = 0; !IsTimed && sound.Stop == null && sounds.Duration == null && tries < 20; tries++)
+			{
+				await Task.Delay(50);
+			}
+
+			if (sounds.Duration is { TotalSeconds: > 0 } duration)
+			{
+				soundLengths[sound.Id] = duration.TotalSeconds;
+			}
+
+			return SoundPlaceOfLyrics(sound, sounds.Duration?.TotalSeconds ?? (soundLengths.TryGetValue(sound.Id, out var known) ? known : null));
+		}
+
+		/// <summary>
+		/// The place in the sound file (seconds from its start) where the lyrics are now (see
+		/// <see cref="SoundPlaceOfLyricsAsync"/>), with the sound <paramref name="length"/> seconds long
+		/// (when known). Null when it can't be told.
+		/// </summary>
+		private double? SoundPlaceOfLyrics(SoundFile sound, double? length)
+		{
+			if (scroller is not { } viewer || viewer.Extent.Height <= 0)
+			{
+				return null;
+			}
+
+			var start = sound.Start ?? 0;
+			if (IsTimed && (scrollTimer.IsEnabled ? playbackStart + ScrollSeconds : PlayPosition) is { } seconds)
+			{
+				return start + Math.Max(0, seconds);
+			}
+
+			if ((sound.Stop ?? length) is not { } end || end <= start)
+			{
+				return null;
+			}
+
+			var range = MaxOffset(viewer) - StartOffset;
+			var share = range > 0 ? Math.Clamp((viewer.Offset.Y - StartOffset) / range, 0, 1) : 0;
+			return start + share * (end - start);
+		}
 
 		/// <summary>
 		/// While the song's sound file plays, the lyrics go where it is (instead of by the clock): by the

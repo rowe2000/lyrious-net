@@ -14,7 +14,7 @@ namespace Lyrious.UILib.Setlists
 	/// <summary>Building blocks shared by the setlist and lyrics pages (code-only).</summary>
 	internal static class PageLayout
 	{
-		private const string CloseIcon = "M6,6 L18,18 M18,6 L6,18";
+		private static string CloseIcon => AppIcons.Load("close");
 
 		// An icon button's height (a 24 icon with 8 around it): the drawer buttons in the top corners.
 		private const double DrawerButtonSize = 40;
@@ -364,7 +364,7 @@ namespace Lyrious.UILib.Setlists
 			});
 		}
 
-		internal const string AddIcon = "M12,5 V19 M5,12 H19";
+		internal static string AddIcon => AppIcons.Load("add");
 
 		/// <summary>
 		/// A "+" button for a page title and the row it reveals: a name box with Add and Cancel.
@@ -484,8 +484,8 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		// A check (OK) and a cross (cancel).
-		private const string OkIcon = "M5,12 L10,17 L19,7";
-		private const string CancelIcon = "M6,6 L18,18 M18,6 L6,18";
+		private static string OkIcon => AppIcons.Load("ok");
+		private static string CancelIcon => AppIcons.Load("close");
 
 		/// <summary>An OK button: a check, highlighted (the accent colour), as every OK in the app is.</summary>
 		public static Button OkButton(string description)
@@ -627,11 +627,11 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		// A chevron pointing left: back.
-		private const string BackIcon = "M15,6 L9,12 L15,18";
+		private static string BackIcon => AppIcons.Load("back");
 
 		// The previous and next buttons: arrows, so they aren't taken for the back link's chevron.
-		private const string PreviousIcon = "M19,12 H5 M11,6 L5,12 L11,18";
-		private const string NextIcon = "M5,12 H19 M13,6 L19,12 L13,18";
+		private static string PreviousIcon => AppIcons.Load("previous");
+		private static string NextIcon => AppIcons.Load("next");
 
 		/// <summary>A full-width, left-aligned button for one list row (easy to tap on phones).</summary>
 		public static Button ListRow(string text, string? detail, Action onClick)
@@ -717,10 +717,10 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		// A trash can: lid, handle, can and two lines on it.
-		private const string TrashIcon = "M5,7 H19 M10,7 V5 H14 V7 M7,7 L8,20 H16 L17,7 M10,11 V16 M14,11 V16";
+		private static string TrashIcon => AppIcons.Load("trash");
 
 		// A pencil: the body, its tip, and the line where the tip meets the body.
-		private const string EditIcon = "M4,20 L8,19 L19,8 L16,5 L5,16 Z M14,7 L17,10";
+		private static string EditIcon => AppIcons.Load("edit");
 
 		/// <summary>A toolbar button that edits the selected item.</summary>
 		public static Button EditButton(string description, Action edit)
@@ -915,7 +915,7 @@ namespace Lyrious.UILib.Setlists
 		{
 			var cross = new Avalonia.Controls.Shapes.Path
 			{
-				Data = Geometry.Parse("M6,6 L18,18 M18,6 L6,18"),
+				Data = Geometry.Parse(AppIcons.Load("close")),
 				StrokeThickness = 2,
 				StrokeLineCap = PenLineCap.Round,
 				Width = 14,

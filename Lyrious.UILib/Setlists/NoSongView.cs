@@ -30,7 +30,7 @@ namespace Lyrious.UILib.Setlists
 			// A note: a music note in a circle.
 			var icon = new Avalonia.Controls.Shapes.Path
 			{
-				Data = Geometry.Parse("M9,18 A2.5,2.5 0 1 1 9,17.9 M11.5,18 V6 L18,4.5 V15.5 M18,15.5 A2.5,2.5 0 1 1 18,15.4"),
+				Data = Geometry.Parse(AppIcons.Load("no-song")),
 				StrokeThickness = 1.6,
 				StrokeLineCap = PenLineCap.Round,
 				StrokeJoin = PenLineJoin.Round,

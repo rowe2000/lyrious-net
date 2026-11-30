@@ -12,4 +12,10 @@
     <PackageReference Include="Concentus.Oggfile" Version="1.0.7" />
     <PackageReference Include="QRCoder" Version="1.8.1" />
   </ItemGroup>
+
+  <!-- The app's icons as SVG files (see AppIcons.Load), and the logo from the branding folder. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Icons\*.svg" LogicalName="Lyrious.UILib.Icons.%(Filename).svg" />
+    <EmbeddedResource Include="..\branding\lyrious-logo.svg" LogicalName="Lyrious.UILib.Icons.logo.svg" />
+  </ItemGroup>
 </Project>

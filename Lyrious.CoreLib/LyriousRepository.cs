@@ -308,8 +308,27 @@ public class LyriousRepository(LyriousContext context)
 	{
 		elevated = identity is System.Security.Claims.ClaimsIdentity claims && claims.HasClaim(SiteManagerClaim, "true");
 		var member = identity != null ? context.Members.FirstOrDefault(o => o.UserName == identity.Name) : null;
-		// A disabled member is no one here, also with a token from before they were disabled.
-		Me = member != null && IsDisabled(member) ? null : member;
+		// A disabled member is no one here, also with a token from before they were disabled; and so is
+		// one with a token from before they were logged out on all devices (e.g. on the live connection).
+		Me = member != null && (IsDisabled(member) || IsEndedSession(identity as System.Security.Claims.ClaimsIdentity, member.SessionsEndedAt)) ? null : member;
+	}
+
+	/// <summary>
+	/// Whether the token (its identity) was made before the member was logged out on all devices
+	/// (<paramref name="sessionsEndedAt"/>), so no longer counts. A token that doesn't say when it was
+	/// made is from before that was recorded, so it doesn't count either once there's been a logout.
+	/// </summary>
+	public static bool IsEndedSession(System.Security.Claims.ClaimsIdentity? identity, DateTime? sessionsEndedAt)
+	{
+		if (sessionsEndedAt is not { } ended)
+			return false;
+
+		if (identity?.FindFirst("iat")?.Value is not { } value || !long.TryParse(value, out var seconds))
+			return true;
+
+		// Tokens say the time to the second, so the logout is compared to the second too.
+		var endedSeconds = new DateTimeOffset(DateTime.SpecifyKind(ended, DateTimeKind.Utc)).ToUnixTimeSeconds();
+		return seconds < endedSeconds;
 	}
 
 	/// <summary>Whether a site manager has disabled the member: they can't log in or use their account until enabled again.</summary>

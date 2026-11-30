@@ -1,4 +1,5 @@
 ﻿using System.Net.Mail;
+using Lyrious.Api.Hubs;
 using Lyrious.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Lyrious.CoreLib;
@@ -6,6 +7,8 @@ using Lyrious.CoreLib.ApiModels;
 using Lyrious.CoreLib.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
 
 namespace Lyrious.Api.Controllers;
 
@@ -19,6 +22,9 @@ public class AuthController(
 	ISmsSender smsSender,
 	RegistrationCodes registrationCodes,
 	LyriousRepository repo,
+	LyriousContext database,
+	IHubContext<LyriousHub> hub,
+	HubConnectionRegistry registry,
 	ILogger<AuthController> logger) : ControllerBase
 {
 	// The purpose of the codes that confirm a password change (see ChangePassword).
@@ -171,10 +177,12 @@ public class AuthController(
 			return Unauthorized("Invalid username or password.");
 		}
 
+		var how = model.How is LoginLog.Saved or LoginLog.Renewed ? model.How : LoginLog.Typed;
 		// Verifies the password (and lockout state) without creating a cookie session.
 		var result = await signInManager.CheckPasswordSignInAsync(member, model.Password, lockoutOnFailure: false);
 		if (result.IsLockedOut)
 		{
+			await LogLoginAsync(member, how, LoginLog.Disabled, model.Client);
 			// Disabled by a site manager. Not 401 (a wrong password, which the app would also forget
 			// offline) nor 403 (taken for a server that isn't there): a refusal that says why.
 			return BadRequest("This account has been disabled. Ask the site's managers to enable it again.");
@@ -182,8 +190,20 @@ public class AuthController(
 
 		if (!result.Succeeded)
 		{
+			await LogLoginAsync(member, how, LoginLog.WrongPassword, model.Client);
 			return Unauthorized("Invalid username or password.");
 		}
+
+		// Logged out on all devices since this device's session began: the saved password (or the
+		// one kept for logging in again) no longer logs in by itself; typing it does.
+		if (how != LoginLog.Typed && member.SessionsEndedAt is { } ended && (model.Since ?? DateTime.MinValue) < ended)
+		{
+			await LogLoginAsync(member, how, LoginLog.LoggedOut, model.Client);
+			Response.Headers[LoggedOutHeader] = "true";
+			return Unauthorized("You've been logged out on all devices. Log in again with your password.");
+		}
+
+		await LogLoginAsync(member, how, LoginLog.Succeeded, model.Client);
 
 		// Every member has a private band, joined if they haven't joined another, so a new member
 		// can add songs and setlists straight away.
@@ -196,7 +216,46 @@ public class AuthController(
 		member.LastLoginAt = DateTime.Now;
 		await userManager.UpdateAsync(member);
 		// A normal login: a member's rights, also for a listed site manager (who elevates with api/auth/elevate).
-		return Ok(new TokenModel { Token = jwtSettings.CreateToken(member), Member = PublicProfile(member), CanElevate = LyriousRepository.IsSiteManagerAccount(member) });
+		return Ok(new TokenModel
+		{
+			Token = jwtSettings.CreateToken(member),
+			Member = PublicProfile(member),
+			CanElevate = LyriousRepository.IsSiteManagerAccount(member),
+			SessionStart = how != LoginLog.Typed && model.Since is { } since ? since : DateTime.UtcNow,
+		});
+	}
+
+	/// <summary>The header on a refused saved or renewed login when the member was logged out on all devices: the app then forgets the saved password.</summary>
+	public const string LoggedOutHeader = "X-Lyrious-Logged-Out";
+
+	/// <summary>Notes a login to the member's account in the login log, keeping only the newest ones.</summary>
+	private async Task LogLoginAsync(Member member, string how, string result, string? client)
+	{
+		var forwarded = Request.Headers["X-Forwarded-For"].ToString();
+		var address = forwarded.Length > 0 ? forwarded.Split(',')[0].Trim() : HttpContext.Connection.RemoteIpAddress?.ToString();
+		client = string.IsNullOrWhiteSpace(client) ? Request.Headers.UserAgent.ToString() : client;
+		database.LoginLogs.Add(new LoginLog
+		{
+			MemberId = member.Id,
+			How = how,
+			Result = result,
+			Address = Cut(address, 64),
+			Client = Cut(client, 200),
+		});
+		await database.SaveChangesAsync();
+
+		var oldest = database.LoginLogs.Where(log => log.MemberId == member.Id)
+			.OrderByDescending(log => log.At)
+			.Skip(LoginLog.KeptPerMember)
+			.Select(log => (DateTime?)log.At)
+			.FirstOrDefault();
+		if (oldest is { } cutoff)
+		{
+			await database.LoginLogs.Where(log => log.MemberId == member.Id && log.At <= cutoff).ExecuteDeleteAsync();
+		}
+
+		static string? Cut(string? text, int length)
+			=> string.IsNullOrWhiteSpace(text) ? null : text.Length > length ? text[..length] : text;
 	}
 
 	/// <summary>
@@ -219,6 +278,7 @@ public class AuthController(
 		}
 
 		var result = await signInManager.CheckPasswordSignInAsync(member, model.Password, lockoutOnFailure: false);
+		await LogLoginAsync(member, LoginLog.Elevated, result.Succeeded ? LoginLog.Succeeded : LoginLog.WrongPassword, null);
 		if (!result.Succeeded)
 		{
 			return Problem("Wrong password.");
@@ -679,6 +739,185 @@ public class AuthController(
 	/// </summary>
 	private static bool CanTextCodesTo(Member member)
 		=> !string.IsNullOrWhiteSpace(member.PhoneNumber) && (member.PhoneNumberConfirmed || member.PasswordHash == null);
+
+	/// <summary>A member's account details, for a site manager: email address, phone number, whether they have a password, and when they were last logged out on all devices.</summary>
+	[Authorize]
+	[HttpGet("members/{id:guid}/account")]
+	public async Task<IActionResult> GetAccountOf(Guid id)
+	{
+		if (await MemberForSiteManagerAsync(id) is not { } member)
+		{
+			return NotFoundOrRefused();
+		}
+
+		return Ok(new MemberAccountModel
+		{
+			Email = member.Email,
+			EmailConfirmed = member.EmailConfirmed,
+			PhoneNumber = member.PhoneNumber,
+			PhoneNumberConfirmed = member.PhoneNumberConfirmed,
+			HasPassword = member.PasswordHash != null,
+			SessionsEndedAt = member.SessionsEndedAt,
+		});
+	}
+
+	/// <summary>Sets a member's email address, as a site manager (counted as theirs, so codes go to it); none removes it.</summary>
+	[Authorize]
+	[HttpPut("members/{id:guid}/email")]
+	public async Task<IActionResult> PutEmailOf(Guid id, [FromBody] ValueModel model)
+	{
+		if (await MemberForSiteManagerAsync(id) is not { } member)
+		{
+			return NotFoundOrRefused();
+		}
+
+		if (string.IsNullOrWhiteSpace(model.Value))
+		{
+			var removed = await userManager.SetEmailAsync(member, null);
+			return removed.Succeeded ? Ok() : BadRequest(removed.Errors);
+		}
+
+		if (CleanEmail(model.Value) is not { } email)
+		{
+			return Problem("That isn't an email address.");
+		}
+
+		if (await EmailTakenAsync(email, member.Id))
+		{
+			return Problem("That email address belongs to another account.");
+		}
+
+		var result = await userManager.SetEmailAsync(member, email);
+		if (!result.Succeeded)
+		{
+			return BadRequest(result.Errors);
+		}
+
+		member.EmailConfirmed = true;
+		var confirmed = await userManager.UpdateAsync(member);
+		return confirmed.Succeeded ? Ok() : BadRequest(confirmed.Errors);
+	}
+
+	/// <summary>Sets a member's phone number, as a site manager (counted as verified, so codes may be texted to it); none removes it.</summary>
+	[Authorize]
+	[HttpPut("members/{id:guid}/phone")]
+	public async Task<IActionResult> PutPhoneOf(Guid id, [FromBody] ValueModel model)
+	{
+		if (await MemberForSiteManagerAsync(id) is not { } member)
+		{
+			return NotFoundOrRefused();
+		}
+
+		if (string.IsNullOrWhiteSpace(model.Value))
+		{
+			var removed = await userManager.SetPhoneNumberAsync(member, null);
+			return removed.Succeeded ? Ok(new PhoneCodeModel { PhoneNumber = "" }) : BadRequest(removed.Errors);
+		}
+
+		if (PhoneNumbers.Clean(model.Value) is not { } phone)
+		{
+			return Problem("That isn't a phone number.");
+		}
+
+		if (PhoneTaken(phone, member.Id))
+		{
+			return Problem("That phone number belongs to another account.");
+		}
+
+		var result = await userManager.SetPhoneNumberAsync(member, phone);
+		if (!result.Succeeded)
+		{
+			return BadRequest(result.Errors);
+		}
+
+		member.PhoneNumberConfirmed = true;
+		var confirmed = await userManager.UpdateAsync(member);
+		// The number as kept (+46701740610), for the app to show.
+		return confirmed.Succeeded ? Ok(new PhoneCodeModel { PhoneNumber = phone }) : BadRequest(confirmed.Errors);
+	}
+
+	/// <summary>Gives a member a new password, as a site manager (without the old one or a code), with the password rules.</summary>
+	[Authorize]
+	[HttpPut("members/{id:guid}/password")]
+	public async Task<IActionResult> PutPasswordOf(Guid id, [FromBody] ValueModel model)
+	{
+		if (await MemberForSiteManagerAsync(id) is not { } member)
+		{
+			return NotFoundOrRefused();
+		}
+
+		if (string.IsNullOrEmpty(model.Value))
+		{
+			return Problem("Type the new password.");
+		}
+
+		// Through a reset token: the password rules are checked before the old password is replaced.
+		var token = await userManager.GeneratePasswordResetTokenAsync(member);
+		var result = await userManager.ResetPasswordAsync(member, token, model.Value);
+		return result.Succeeded ? Ok() : BadRequest(result.Errors);
+	}
+
+	/// <summary>
+	/// Logs a member out on all their devices, as a site manager: their tokens stop working, the
+	/// devices connected now log out at once, and the others when they next reach the server. Their
+	/// apps forget the saved password, so they log in again by typing it.
+	/// </summary>
+	[Authorize]
+	[HttpPost("members/{id:guid}/log-out-everywhere")]
+	public async Task<IActionResult> LogOutEverywhere(Guid id)
+	{
+		if (await MemberForSiteManagerAsync(id) is not { } member)
+		{
+			return NotFoundOrRefused();
+		}
+
+		member.SessionsEndedAt = DateTime.UtcNow;
+		var result = await userManager.UpdateAsync(member);
+		if (!result.Succeeded)
+		{
+			return BadRequest(result.Errors);
+		}
+
+		var connections = registry.GetConnections(member.Id.ToString()).ToList();
+		if (connections.Count > 0)
+		{
+			await hub.Clients.Clients(connections).SendAsync(LyriousHub.LoggedOutEverywhereMethod);
+		}
+
+		return Ok();
+	}
+
+	/// <summary>A member's logins, newest first, as a site manager (see <see cref="LoginLog"/>).</summary>
+	[Authorize]
+	[HttpGet("members/{id:guid}/logins")]
+	public async Task<IActionResult> GetLoginsOf(Guid id)
+	{
+		if (await MemberForSiteManagerAsync(id) is not { } member)
+		{
+			return NotFoundOrRefused();
+		}
+
+		var logins = await database.LoginLogs.AsNoTracking()
+			.Where(log => log.MemberId == member.Id)
+			.OrderByDescending(log => log.At)
+			.Take(LoginLog.KeptPerMember)
+			.Select(log => new LoginLogModel { At = DateTime.SpecifyKind(log.At, DateTimeKind.Utc), How = log.How, Result = log.Result, Address = log.Address, Client = log.Client })
+			.ToListAsync();
+		return Ok(logins);
+	}
+
+	/// <summary>The member, for the caller as a site manager (logged in elevated); null for anyone else, or if there's no such member.</summary>
+	private async Task<Member?> MemberForSiteManagerAsync(Guid id)
+	{
+		repo.SetIdentity(User.Identity);
+		return repo.IsSiteManager && repo.MemberForSiteManager(id) is not null
+			? await userManager.FindByIdAsync(id.ToString())
+			: null;
+	}
+
+	/// <summary>403 for someone who isn't a site manager; 404 when there's no such member.</summary>
+	private IActionResult NotFoundOrRefused()
+		=> repo.IsSiteManager ? NotFound() : StatusCode(StatusCodes.Status403Forbidden, "Only site managers manage other members' accounts.");
 
 	[HttpPost("logout")]
 	public IActionResult Logout()

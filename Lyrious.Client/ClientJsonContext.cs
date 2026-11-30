@@ -3,9 +3,22 @@ using System.Text.Json.Serialization;
 
 namespace Lyrious.Client;
 
-internal sealed record LoginRequest(string Username, string Password);
+/// <param name="How">"typed", "saved" (the saved password, at start) or "renewed" (again in the background).</param>
+/// <param name="Since">For a saved or renewed login: when this device's session began (the server's <see cref="LoginResponse.SessionStart"/>).</param>
+/// <param name="Client">The app and system, for the login log.</param>
+internal sealed record LoginRequest(string Username, string Password, string? How = null, System.DateTime? Since = null, string? Client = null);
 
-internal sealed record LoginResponse(string? Token, MemberProfile? Member, bool IsSiteManager = false, bool CanElevate = false);
+/// <param name="SessionStart">When this device's session began (UTC), sent back with its later saved or renewed logins.</param>
+internal sealed record LoginResponse(string? Token, MemberProfile? Member, bool IsSiteManager = false, bool CanElevate = false, System.DateTime? SessionStart = null);
+
+/// <summary>A member's account details, as a site manager reads them (api/auth/members/{id}/account).</summary>
+internal sealed record MemberAccountDto(string? Email, bool EmailConfirmed, string? PhoneNumber, bool PhoneNumberConfirmed, bool HasPassword, System.DateTime? SessionsEndedAt);
+
+/// <summary>One value a site manager sets for a member.</summary>
+internal sealed record ValueRequest(string? Value);
+
+/// <summary>One login to a member's account, from the login log.</summary>
+internal sealed record LoginLogDto(System.DateTime At, string? How, string? Result, string? Address, string? Client);
 
 internal sealed record ElevateRequest(string Password);
 
@@ -107,6 +120,9 @@ internal sealed record MembershipDto(System.Guid Id, int RoleEnum, int Membershi
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(LoginRequest))]
 [JsonSerializable(typeof(LoginResponse))]
+[JsonSerializable(typeof(MemberAccountDto))]
+[JsonSerializable(typeof(ValueRequest))]
+[JsonSerializable(typeof(LoginLogDto[]))]
 [JsonSerializable(typeof(RegisterRequest))]
 [JsonSerializable(typeof(ChangePasswordRequest))]
 [JsonSerializable(typeof(EmailCodeRequest))]

@@ -77,7 +77,7 @@ namespace Lyrious.UILib.Setlists
 				{
 					new TextBlock
 					{
-						Text = L.T("As site manager you can see and change every band and member: rename bands, change their members and settings, and change members' names and settings. Other members' private bands stay private."),
+						Text = L.T("As site manager you can see and change every band and member: rename bands, change their members and settings, and change members' names, settings, email addresses, phone numbers and passwords, log them out on all devices and read their logins. Other members' private bands stay private."),
 						TextWrapping = TextWrapping.Wrap,
 						Opacity = 0.75,
 					},
@@ -442,28 +442,41 @@ namespace Lyrious.UILib.Setlists
 					saveSettings,
 				},
 			};
-			resetRows.Add(() =>
+			// One of User settings, Account and Logins open at a time, in place of the details.
+			var panels = new List<(Button Button, Control Panel)>();
+			resetRows.Add(() => OpenPanel(null));
+
+			void OpenPanel(Control? open)
 			{
-				settingsPanel.IsVisible = false;
-				details.IsVisible = true;
-				settingsButton.Classes.Remove("accent");
-			});
-			settingsButton.Click += async (_, _) =>
-			{
-				settingsPanel.IsVisible = !settingsPanel.IsVisible;
-				// The details make room for the settings while they're open.
-				details.IsVisible = !settingsPanel.IsVisible;
-				// Highlighted while open, like the bands' Members and Settings.
-				if (settingsPanel.IsVisible)
+				foreach (var (button, panel) in panels)
 				{
-					settingsButton.Classes.Add("accent");
-				}
-				else
-				{
-					settingsButton.Classes.Remove("accent");
+					panel.IsVisible = panel == open;
+					// Highlighted while open, like the bands' Members and Settings.
+					if (panel == open)
+					{
+						button.Classes.Add("accent");
+					}
+					else
+					{
+						button.Classes.Remove("accent");
+					}
 				}
 
-				if (!settingsPanel.IsVisible)
+				details.IsVisible = open == null;
+			}
+
+			// Opens the panel (or closes it, when it's open); true when it was opened.
+			bool TogglePanel(Control panel)
+			{
+				var opening = !panel.IsVisible;
+				OpenPanel(opening ? panel : null);
+				return opening;
+			}
+
+			panels.Add((settingsButton, settingsPanel));
+			settingsButton.Click += async (_, _) =>
+			{
+				if (!TogglePanel(settingsPanel))
 				{
 					return;
 				}
@@ -508,25 +521,260 @@ namespace Lyrious.UILib.Setlists
 				}
 			};
 
+			// Their email address, phone number and password, and logging them out on all devices.
+			var accountButton = new Button { Content = L.T("Account"), VerticalAlignment = VerticalAlignment.Center };
+			ToolTip.SetTip(accountButton, L.T("Their email address, phone number and password, and logging them out on all devices"));
+			var accountPanel = new StackPanel { Spacing = 8, IsVisible = false };
+			panels.Add((accountButton, accountPanel));
+			accountButton.Click += async (_, _) =>
+			{
+				if (!TogglePanel(accountPanel))
+				{
+					return;
+				}
+
+				accountPanel.Children.Clear();
+				accountPanel.Children.Add(new TextBlock { Text = L.T("Reading…"), Opacity = 0.7 });
+				try
+				{
+					var account = await service.GetMemberAccountAsync(member.Id);
+					accountPanel.Children.Clear();
+					accountPanel.Children.Add(AccountTools(member, account, message));
+				}
+				catch (Exception ex)
+				{
+					accountPanel.Children.Clear();
+					Show(message, L.T("Couldn't read their account. {0}", ex.Message), error: true);
+				}
+			};
+
+			// The login log: when, how, whether it worked and from where.
+			var loginsButton = new Button { Content = L.T("Logins"), VerticalAlignment = VerticalAlignment.Center };
+			ToolTip.SetTip(loginsButton, L.T("When and from where they logged in, and the logins that were refused"));
+			var loginsPanel = new StackPanel { Spacing = 2, IsVisible = false };
+			panels.Add((loginsButton, loginsPanel));
+			loginsButton.Click += async (_, _) =>
+			{
+				if (!TogglePanel(loginsPanel))
+				{
+					return;
+				}
+
+				loginsPanel.Children.Clear();
+				loginsPanel.Children.Add(new TextBlock { Text = L.T("Reading…"), Opacity = 0.7 });
+				try
+				{
+					var logins = await service.GetMemberLoginsAsync(member.Id);
+					loginsPanel.Children.Clear();
+					if (logins.Count == 0)
+					{
+						loginsPanel.Children.Add(new TextBlock { Text = L.T("No logins recorded yet."), Opacity = 0.7 });
+					}
+
+					foreach (var login in logins)
+					{
+						loginsPanel.Children.Add(LoginLine(login));
+					}
+				}
+				catch (Exception ex)
+				{
+					loginsPanel.Children.Clear();
+					Show(message, L.T("Couldn't read their logins. {0}", ex.Message), error: true);
+				}
+			};
+
 			return Card(new StackPanel
 			{
 				Spacing = 2,
 				Children =
 				{
-					// The name, with Disable and User settings at the right.
+					// The name, with its actions at the right (they wrap on a narrow screen).
 					new DockPanel
 					{
 						Children =
 						{
-							Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { disable, settingsButton } }, Dock.Right),
+							Docked(new WrapPanel { ItemSpacing = 4, LineSpacing = 4, HorizontalAlignment = HorizontalAlignment.Right, Children = { disable, accountButton, loginsButton, settingsButton } }, Dock.Right),
 							name,
 						},
 					},
 					details,
 					message,
 					settingsPanel,
+					accountPanel,
+					loginsPanel,
 				},
 			});
+		}
+
+		/// <summary>
+		/// A member's account tools for a site manager: their email address and phone number to change
+		/// (each saved with its button, shown once changed), a new password, and logging them out on all
+		/// devices (asked first). How it went shows in <paramref name="message"/>.
+		/// </summary>
+		private Control AccountTools(SiteMember member, MemberAccount account, TextBlock message)
+		{
+			var panel = new StackPanel { Spacing = 8 };
+
+			var email = AccountField(L.T("Email"), account.Email, L.T("Counted as theirs: codes for changing or resetting the password go to it. Empty removes it."), message, async value =>
+			{
+				await service.SetMemberEmailAsync(member.Id, value);
+				Show(message, string.IsNullOrWhiteSpace(value) ? L.T("Their email address has been removed.") : L.T("Their email address is now {0}.", value.Trim()), error: false);
+				return value?.Trim();
+			});
+			var phone = AccountField(L.T("Phone"), account.PhoneNumber, L.T("Counted as verified: codes may be texted to it. Empty removes it."), message, async value =>
+			{
+				var kept = await service.SetMemberPhoneAsync(member.Id, value);
+				Show(message, kept == null ? L.T("Their phone number has been removed.") : L.T("Their phone number is now {0}.", kept), error: false);
+				return kept;
+			});
+
+			// A new password: their devices' saved password stops working, so they log in with this one.
+			var password = new TextBox { PlaceholderText = L.T("New password"), PasswordChar = '•', MinWidth = 200 };
+			password.Classes.Add("revealPasswordButton");
+			var setPassword = new Button { Content = L.T("Set password"), IsEnabled = false, VerticalAlignment = VerticalAlignment.Center };
+			ToolTip.SetTip(setPassword, L.T("Gives them this password (without the old one or a code). Tell it to them; they can change it in their profile."));
+			password.TextChanged += (_, _) => setPassword.IsEnabled = !string.IsNullOrEmpty(password.Text);
+			setPassword.Click += async (_, _) =>
+			{
+				setPassword.IsEnabled = false;
+				try
+				{
+					await service.SetMemberPasswordAsync(member.Id, password.Text ?? "");
+					password.Text = "";
+					Show(message, L.T("{0} has a new password. Tell it to them.", member.Name), error: false);
+				}
+				catch (Exception ex)
+				{
+					Show(message, L.T("Couldn't set the password. {0}", ex.Message), error: true);
+					setPassword.IsEnabled = !string.IsNullOrEmpty(password.Text);
+				}
+			};
+
+			// Logging out on all devices asks first.
+			var logOut = PageLayout.DangerButton(L.T("Log out on all devices…"));
+			ToolTip.SetTip(logOut, L.T("Their devices log out (the ones online now at once, the others when they next reach the server) and forget the saved password, so they log in again by typing it."));
+			var confirm = PageLayout.DangerButton(L.T("Log out"));
+			var cancel = new Button { Content = L.T("Cancel") };
+			var flyout = new Flyout
+			{
+				Content = new StackPanel
+				{
+					Spacing = 12,
+					MaxWidth = 300,
+					Children =
+					{
+						new TextBlock { Text = L.T("Log {0} out on all their devices? They'll have to type their password to log in again.", member.Name), TextWrapping = TextWrapping.Wrap },
+						new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { confirm, cancel } },
+					},
+				},
+			};
+			var ended = new TextBlock { Opacity = 0.7, FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+
+			void ShowEnded(DateTime? at)
+			{
+				ended.Text = at is { } time ? L.T("Last logged out on all devices {0:g}.", time.ToLocalTime()) : "";
+				ended.IsVisible = at != null;
+			}
+
+			ShowEnded(account.SessionsEndedAt);
+			cancel.Click += (_, _) => flyout.Hide();
+			logOut.Click += (_, _) => flyout.ShowAt(logOut);
+			confirm.Click += async (_, _) =>
+			{
+				flyout.Hide();
+				logOut.IsEnabled = false;
+				try
+				{
+					await service.LogMemberOutEverywhereAsync(member.Id);
+					ShowEnded(DateTime.UtcNow);
+					Show(message, L.T("{0} is logged out on all devices.", member.Name), error: false);
+				}
+				catch (Exception ex)
+				{
+					Show(message, L.T("Couldn't log them out. {0}", ex.Message), error: true);
+				}
+
+				logOut.IsEnabled = true;
+			};
+
+			panel.Children.Add(email);
+			panel.Children.Add(phone);
+			panel.Children.Add(new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { password, setPassword } });
+			if (!account.HasPassword)
+			{
+				panel.Children.Add(new TextBlock { Text = L.T("They have no password yet (an admin made the account)."), Opacity = 0.7, FontSize = 13, TextWrapping = TextWrapping.Wrap });
+			}
+
+			panel.Children.Add(new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { logOut, ended } });
+			return panel;
+		}
+
+		/// <summary>
+		/// A labelled text box with a Save button (shown once the text differs from the value) that
+		/// calls <paramref name="save"/>, which returns the value as kept (e.g. a tidied phone number).
+		/// </summary>
+		private static Control AccountField(string label, string? current, string tip, TextBlock message, Func<string?, Task<string?>> save)
+		{
+			var name = new TextBlock { Text = label, Width = 60, VerticalAlignment = VerticalAlignment.Center };
+			ToolTip.SetTip(name, tip);
+			var box = new TextBox { Text = current ?? "", MinWidth = 200 };
+			var saveButton = new Button { Content = L.T("Save"), IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+			box.TextChanged += (_, _) => saveButton.IsVisible = (box.Text ?? "").Trim() != (current ?? "");
+			saveButton.Click += async (_, _) =>
+			{
+				saveButton.IsEnabled = false;
+				try
+				{
+					current = await save(box.Text);
+					box.Text = current ?? "";
+					saveButton.IsVisible = false;
+				}
+				catch (Exception ex)
+				{
+					Show(message, L.T("Couldn't save it. {0}", ex.Message), error: true);
+				}
+
+				saveButton.IsEnabled = true;
+			};
+			return new WrapPanel { ItemSpacing = 6, LineSpacing = 4, Children = { name, box, saveButton } };
+		}
+
+		/// <summary>One login from the log on a line: when, how, the result (refused ones in red), from where and what.</summary>
+		private static Control LoginLine(LoginEntry login)
+		{
+			var how = login.How switch
+			{
+				"saved" => L.T("saved password"),
+				"renewed" => L.T("again in the background"),
+				"elevated" => L.T("as site manager"),
+				_ => L.T("typed"),
+			};
+			var result = login.Result switch
+			{
+				"ok" => L.T("logged in"),
+				"wrong-password" => L.T("wrong password"),
+				"disabled" => L.T("refused, disabled"),
+				"logged-out" => L.T("refused, logged out on all devices"),
+				_ => login.Result,
+			};
+			var parts = new List<string> { login.At.ToLocalTime().ToString("g"), result, how };
+			if (!string.IsNullOrEmpty(login.Address))
+			{
+				parts.Add(login.Address);
+			}
+
+			if (!string.IsNullOrEmpty(login.Client))
+			{
+				parts.Add(login.Client);
+			}
+
+			var line = new TextBlock { Text = string.Join(" · ", parts), FontSize = 13, TextWrapping = TextWrapping.Wrap };
+			if (login.Result != "ok")
+			{
+				line.Bind(TextBlock.ForegroundProperty, line.GetResourceObservable(LyriousTheme.ErrorBrush));
+			}
+
+			return line;
 		}
 
 		/// <summary>

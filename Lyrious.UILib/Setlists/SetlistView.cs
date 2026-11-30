@@ -14,7 +14,7 @@ namespace Lyrious.UILib.Setlists
 	/// </summary>
 	public sealed class SetlistView : UserControl
 	{
-		private const string AddIcon = "M12,5 V19 M5,12 H19";
+		private static string AddIcon => AppIcons.Load("add");
 
 		/// <summary>Raised when the user picks a song.</summary>
 		public event Action<SetlistEntry>? SongSelected;

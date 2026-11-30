@@ -37,10 +37,10 @@ namespace Lyrious.UILib.Setlists
 		// that played when it opened (the song playing) plays on.
 		private bool startedHere;
 
-		private const string PlayIcon = "M8,5 L19,12 L8,19 Z";
-		private const string StopIcon = "M7,7 H17 V17 H7 Z";
-		private const string ZoomInIcon = "M4,10.5 A6.5,6.5 0 1 0 17,10.5 A6.5,6.5 0 1 0 4,10.5 M15.2,15.2 L20,20 M7.5,10.5 H13.5 M10.5,7.5 V13.5";
-		private const string ZoomOutIcon = "M4,10.5 A6.5,6.5 0 1 0 17,10.5 A6.5,6.5 0 1 0 4,10.5 M15.2,15.2 L20,20 M7.5,10.5 H13.5";
+		private static string PlayIcon => AppIcons.Load("play");
+		private static string StopIcon => AppIcons.Load("stop");
+		private static string ZoomInIcon => AppIcons.Load("zoom-in");
+		private static string ZoomOutIcon => AppIcons.Load("zoom-out");
 
 		/// <summary>Saves the sound with its start and stop (in its link) and the song's tempo; throws when it can't.</summary>
 		public Func<SoundFile, double, Task>? SaveRequested { get; set; }

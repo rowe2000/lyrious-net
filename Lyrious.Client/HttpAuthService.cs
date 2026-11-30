@@ -31,11 +31,16 @@ public sealed class HttpAuthService : IAuthService
     private static readonly System.TimeSpan RequestTimeout = System.TimeSpan.FromSeconds(15);
 
     private readonly OfflineLogins offlineLogins;
+    private readonly ISettingsStore store;
     private HttpClient http;
 
     // The current session's login, kept in memory only, to log in again when the server comes back.
     private string? sessionUserName;
     private string? sessionPassword;
+
+    // How the session's next login with the server counts (see LoginRequest.How): typed or saved for
+    // its first one (also after an offline login), renewed for the ones after.
+    private string sessionHow = "typed";
 
     // For an offline session: the server its offline login came from (its joined group is kept there).
     private string? offlineServer;
@@ -45,7 +50,8 @@ public sealed class HttpAuthService : IAuthService
     public HttpAuthService(HttpClient http, ISettingsStore? store = null, IPasswordHasher? hasher = null)
     {
         this.http = http;
-        offlineLogins = new OfflineLogins(store ?? new MemorySettingsStore(), hasher ?? new DotNetPasswordHasher());
+        this.store = store ?? new MemorySettingsStore();
+        offlineLogins = new OfflineLogins(this.store, hasher ?? new DotNetPasswordHasher());
         try
         {
             http.Timeout = RequestTimeout;
@@ -80,6 +86,31 @@ public sealed class HttpAuthService : IAuthService
 
     /// <summary>Whether the member logged in without the server; API calls need <see cref="ReauthenticateAsync"/> first.</summary>
     public bool IsOfflineSession { get; private set; }
+
+    /// <summary>Whether the app is used without an account: this device's own data, never the server's.</summary>
+    public bool IsGuest { get; private set; }
+
+    /// <summary>
+    /// Uses the app without an account: the member is this device's guest (the same id each time,
+    /// so its songbook stays), with no token and no server. Logging in ends it.
+    /// </summary>
+    public void StartGuestSession()
+    {
+        LogOut();
+        if (!Guid.TryParse(store.Get(SettingKeys.GuestMemberId), out var guestId))
+        {
+            guestId = Guid.NewGuid();
+            store.Set(SettingKeys.GuestMemberId, guestId.ToString());
+        }
+
+        MemberId = guestId;
+        IsGuest = true;
+        Session++;
+        LoggedIn?.Invoke();
+    }
+
+    /// <summary>This device's guest member id, if the app has been used without an account here.</summary>
+    internal Guid? GuestMemberId => Guid.TryParse(store.Get(SettingKeys.GuestMemberId), out var id) ? id : null;
 
     /// <summary>Whether a member is logged in (online or offline).</summary>
     public bool IsLoggedIn => MemberId != null;
@@ -167,9 +198,9 @@ public sealed class HttpAuthService : IAuthService
     /// Logs in with the server; if it can't be reached, against the member's last online login on
     /// this device (an offline session). Throws when neither is possible.
     /// </summary>
-    public async Task<LoginResult> LoginAsync(string userName, string password, CancellationToken cancellationToken = default)
+    public async Task<LoginResult> LoginAsync(string userName, string password, CancellationToken cancellationToken = default, bool saved = false)
     {
-        var result = await LoginOnlineOrOfflineAsync(userName, password, cancellationToken);
+        var result = await LoginOnlineOrOfflineAsync(userName, password, saved ? "saved" : "typed", cancellationToken);
         if (result.User != null)
         {
             Session++;
@@ -185,9 +216,10 @@ public sealed class HttpAuthService : IAuthService
     /// <summary>Raised after every successful login, online or offline (not when logging in again in the background).</summary>
     public event System.Action? LoggedIn;
 
-    private async Task<LoginResult> LoginOnlineOrOfflineAsync(string userName, string password, CancellationToken cancellationToken)
+    private async Task<LoginResult> LoginOnlineOrOfflineAsync(string userName, string password, string how, CancellationToken cancellationToken)
     {
         LogOut();
+        sessionHow = how;
         try
         {
             return await LoginOnlineAsync(userName, password, cancellationToken);
@@ -198,6 +230,7 @@ public sealed class HttpAuthService : IAuthService
             // host may have been changed to one this device hasn't logged in to yet.
             if (await offlineLogins.VerifyAsync(ServerAddress, userName, password) is { } login)
             {
+                sessionHow = how; // LogOut (above) put it back.
                 MemberId = login.MemberId;
                 JoinedGroupId = login.JoinedGroupId;
                 IsOfflineSession = true;
@@ -238,6 +271,13 @@ public sealed class HttpAuthService : IAuthService
         // The member's joined group may have been changed offline and not synced yet: keep it.
         var joined = JoinedGroupId;
         var result = await LoginOnlineAsync(sessionUserName, sessionPassword, cancellationToken, expectedMemberId: MemberId);
+        if (result.LoggedOutEverywhere)
+        {
+            LogOut();
+            LoggedOutEverywhere?.Invoke();
+            return false;
+        }
+
         if (result.User == null)
         {
             ReauthenticationProblem = result.Error;
@@ -251,14 +291,22 @@ public sealed class HttpAuthService : IAuthService
     /// <param name="expectedMemberId">When logging in again for a session: the server must know the username as this same account.</param>
     private async Task<LoginResult> LoginOnlineAsync(string userName, string password, CancellationToken cancellationToken, System.Guid? expectedMemberId = null)
     {
+        // A typed login starts a new session; the others say when theirs began (see LoginRequest).
+        var since = sessionHow == "typed" ? null : SessionStartOf(userName);
+        var request = new LoginRequest(userName, password, sessionHow, since, ClientDescription);
         // Throws when the server can't be reached (or CORS blocks the call).
-        using var response = await http.PostAsJsonAsync(
-            "api/auth/login", new LoginRequest(userName, password), ClientJsonContext.Default.LoginRequest, cancellationToken);
+        using var response = await http.PostAsJsonAsync("api/auth/login", request, ClientJsonContext.Default.LoginRequest, cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.Unauthorized)
         {
             // The password may have been changed elsewhere: it mustn't keep working offline.
             offlineLogins.Remove(ServerAddress, userName);
+            if (response.Headers.Contains("X-Lyrious-Logged-Out"))
+            {
+                store.Set(SessionStartKey(userName), null);
+                return new LoginResult(null, L.T("You've been logged out on all devices. Log in again with your password."), LoggedOutEverywhere: true);
+            }
+
             return LoginResult.Failure(L.T("Wrong username or password."));
         }
 
@@ -300,11 +348,48 @@ public sealed class HttpAuthService : IAuthService
         IsOfflineSession = false;
         sessionUserName = userName;
         sessionPassword = password;
+        sessionHow = "renewed";
+        if (body.SessionStart is { } start)
+        {
+            store.Set(SessionStartKey(userName), start.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        }
 
         var name = string.IsNullOrWhiteSpace(member.Name) ? userName : member.Name;
         var user = new AuthenticatedUser(member.UserName ?? userName, name);
         await offlineLogins.SaveAsync(ServerAddress, userName, password, new OfflineLogin(member.Id, user.UserName, user.DisplayName, member.JoinedGroupId));
         return LoginResult.Success(user);
+    }
+
+    /// <summary>Where this device keeps when its session for the username on this server began.</summary>
+    private string SessionStartKey(string userName) => $"session-start.{ServerAddress}|{userName.Trim().ToLowerInvariant()}";
+
+    private System.DateTime? SessionStartOf(string userName)
+        => System.DateTime.TryParse(store.Get(SessionStartKey(userName)), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var start)
+            ? start
+            : null;
+
+    /// <summary>The app and system, e.g. "Lyrious 0.2.21, macOS 26.2", for the server's login log.</summary>
+    private static string ClientDescription
+        => $"Lyrious {Lyrious.UILib.ReleaseNotes.AppVersion}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}";
+
+    /// <summary>
+    /// Raised (on any thread) when a site manager has logged the member out on all devices: the
+    /// server said so, or refused this session's login made again in the background. The app logs
+    /// out and forgets the saved password.
+    /// </summary>
+    public event System.Action? LoggedOutEverywhere;
+
+    /// <summary>The member was logged out on all devices (the live connection said so): forgets this session's login.</summary>
+    internal void EndSessionEverywhere()
+    {
+        if (sessionUserName is { } userName)
+        {
+            offlineLogins.Remove(ServerAddress, userName);
+            store.Set(SessionStartKey(userName), null);
+        }
+
+        LogOut();
+        LoggedOutEverywhere?.Invoke();
     }
 
     /// <summary>The member joined another group: also remembered for their next offline login.</summary>
@@ -534,9 +619,11 @@ public sealed class HttpAuthService : IAuthService
         SetSiteManager(false);
         JoinedGroupId = null;
         IsOfflineSession = false;
+        IsGuest = false;
         offlineServer = null;
         sessionUserName = null;
         sessionPassword = null;
+        sessionHow = "typed";
     }
 
     public async Task<AuthResult> RequestPasswordResetAsync(string userNameOrEmail, CancellationToken cancellationToken = default)

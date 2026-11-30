@@ -48,7 +48,7 @@ namespace Lyrious.UILib.Setlists
 		private const double CheckBoxLeft = 7;
 
 		// An arrow down onto a line: saving to the device.
-		private const string ExportIcon = "M12,4 V15 M7,10 L12,15 L17,10 M5,20 H19";
+		private static string ExportIcon => AppIcons.Load("export");
 		private readonly TextBlock dropHint = new() { Opacity = 0.7, FontSize = 13, TextWrapping = TextWrapping.Wrap, Text = L.T("Drop sound files here, or add them with +, to link them to songs that have no media yet.") };
 
 		/// <param name="RecordingOf">The song it's the band's recording of (a play recorded, see PlayRecorder); null when it isn't one.</param>

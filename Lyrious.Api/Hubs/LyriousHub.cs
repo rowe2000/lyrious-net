@@ -48,6 +48,9 @@ public class LyriousHub(LyriousRepository repo, HubConnectionRegistry registry) 
 	/// <summary>Sent to a member's other connections when they change their own settings (see api/member/me/settings): (settings as a JSON object string).</summary>
 	public const string SettingsChangedMethod = "SettingsChanged";
 
+	/// <summary>Sent to a member's connections when a site manager logs them out on all devices: the app logs out and forgets the saved password.</summary>
+	public const string LoggedOutEverywhereMethod = "LoggedOutEverywhere";
+
 	public override async Task OnConnectedAsync()
 	{
 		var cameOnline = Context.UserIdentifier is { } userId && registry.Add(userId, Context.ConnectionId);

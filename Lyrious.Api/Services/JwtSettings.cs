@@ -69,6 +69,8 @@ public sealed class JwtSettings
 			new(JwtRegisteredClaimNames.Sub, member.Id.ToString()),
 			new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
 			new(ClaimTypes.Name, member.UserName ?? string.Empty),
+			// When it was made, so a logout on all devices (Member.SessionsEndedAt) ends the tokens from before.
+			new(JwtRegisteredClaimNames.Iat, EpochTime.GetIntDate(DateTime.UtcNow).ToString(System.Globalization.CultureInfo.InvariantCulture), ClaimValueTypes.Integer64),
 		};
 		if (siteManager)
 		{

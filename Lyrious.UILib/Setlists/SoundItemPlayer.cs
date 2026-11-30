@@ -24,9 +24,9 @@ namespace Lyrious.UILib.Setlists
 	/// </summary>
 	internal sealed class SoundItemPlayer
 	{
-		private const string PlayIcon = "M8,5 L19,12 L8,19 Z";
-		private const string PauseIcon = "M7,5 H10 V19 H7 Z M14,5 H17 V19 H14 Z";
-		private const string DownloadIcon = "M10,3 H14 V11 H18 L12,17 L6,11 H10 Z M5,19 H19 V21 H5 Z";
+		private static string PlayIcon => AppIcons.Load("sound-play");
+		private static string PauseIcon => AppIcons.Load("sound-pause");
+		private static string DownloadIcon => AppIcons.Load("sound-download");
 
 		// The ids of the sound files on this device, listed once for all the items shown at a time (see NeedsDownloadAsync).
 		private static (ISoundStore Sounds, DateTime At, Task<HashSet<string>> Ids)? here;

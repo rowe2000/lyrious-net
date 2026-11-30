@@ -24,6 +24,8 @@ namespace Lyrious.UILib.Login
 		private readonly TextBlock successText;
 		private readonly ProgressBar busyBar;
 		private readonly Button submitButton;
+		private readonly Button closeButton;
+		private Action? close;
 		private readonly List<(TextBox Box, Func<string> Get)> boundFields = [];
 
 		protected FormPage(FormViewModel viewModel, string title, string subtitle, string submitText, Func<Task> submit)
@@ -46,6 +48,14 @@ namespace Lyrious.UILib.Login
 			submitButton.Classes.Add("accent");
 			submitButton.Click += async (_, _) => await submit();
 
+			// In the card's top right corner, over its padding; only on pages that can be closed.
+			closeButton = EscapeKey.MarkAsClose(Setlists.HomeView.IconButton(AppIcons.Load("close"), Localization.L.T("Close")));
+			closeButton.HorizontalAlignment = HorizontalAlignment.Right;
+			closeButton.VerticalAlignment = VerticalAlignment.Top;
+			closeButton.Margin = new Thickness(0, -24, -24, 0);
+			closeButton.IsVisible = false;
+			closeButton.Click += (_, _) => close?.Invoke();
+
 			var card = new Border
 			{
 				MaxWidth = 360,
@@ -54,35 +64,42 @@ namespace Lyrious.UILib.Login
 				CornerRadius = new CornerRadius(8),
 				HorizontalAlignment = HorizontalAlignment.Center,
 				VerticalAlignment = VerticalAlignment.Center,
-				Child = new StackPanel
+				Child = new Panel
 				{
-					Spacing = 12,
 					Children =
 					{
-						new TextBlock
+						new StackPanel
 						{
-							Text = title,
-							FontSize = 32,
-							FontWeight = FontWeight.Bold,
-							HorizontalAlignment = HorizontalAlignment.Center,
-							// Long titles wrap instead of being cut off by the card.
-							TextWrapping = TextWrapping.Wrap,
-							TextAlignment = TextAlignment.Center,
+							Spacing = 12,
+							Children =
+							{
+								new TextBlock
+								{
+									Text = title,
+									FontSize = 32,
+									FontWeight = FontWeight.Bold,
+									HorizontalAlignment = HorizontalAlignment.Center,
+									// Long titles wrap instead of being cut off by the card.
+									TextWrapping = TextWrapping.Wrap,
+									TextAlignment = TextAlignment.Center,
+								},
+								new TextBlock
+								{
+									Text = subtitle,
+									TextWrapping = TextWrapping.Wrap,
+									TextAlignment = TextAlignment.Center,
+									Opacity = 0.7,
+									Margin = new Thickness(0, 0, 0, 16),
+								},
+								fields,
+								errorText,
+								successText,
+								busyBar,
+								submitButton,
+								links,
+							},
 						},
-						new TextBlock
-						{
-							Text = subtitle,
-							TextWrapping = TextWrapping.Wrap,
-							TextAlignment = TextAlignment.Center,
-							Opacity = 0.7,
-							Margin = new Thickness(0, 0, 0, 16),
-						},
-						fields,
-						errorText,
-						successText,
-						busyBar,
-						submitButton,
-						links,
+						closeButton,
 					},
 				},
 			};
@@ -124,6 +141,13 @@ namespace Lyrious.UILib.Login
 			link.Click += (_, _) => onClick();
 			links.Children.Add(link);
 			return link;
+		}
+
+		/// <summary>Shows a ✕ in the card's corner (also pressed by Escape) that calls <paramref name="onClose"/>.</summary>
+		protected void AddCloseButton(Action onClose)
+		{
+			close = onClose;
+			closeButton.IsVisible = true;
 		}
 
 		/// <summary>The form's main button (Log in, Create account, …).</summary>

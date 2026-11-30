@@ -51,7 +51,7 @@ namespace Lyrious.UILib.Setlists
 		public Func<Task<IReadOnlyList<SetlistSummary>>>? LoadSetlists { get; set; }
 
 		// A list (three lines) with a plus at its lower right.
-		private const string AddToSetlistIcon = "M4,7 H15 M4,12 H12 M4,17 H10 M17,13 V21 M13,17 H21";
+		private static string AddToSetlistIcon => AppIcons.Load("add-to-setlist");
 
 		/// <summary>Raised when a Spotify song's link is dropped on a song's row: the song and the link.</summary>
 		public event Action<SongDetails, string>? SpotifyLinkDropped;
@@ -111,7 +111,7 @@ namespace Lyrious.UILib.Setlists
 		private bool AnyChecked() => checkedSongs.Overlaps(songIds);
 
 		// A list (three lines) with a play triangle at its lower right.
-		private const string AsSetlistIcon = "M4,6 H20 M4,11 H14 M4,16 H10 M15,14 L21,17.5 L15,21 Z";
+		private static string AsSetlistIcon => AppIcons.Load("as-setlist");
 
 		/// <summary>The band whose songbook this is.</summary>
 		public GroupSummary Group { get; }
@@ -423,7 +423,7 @@ namespace Lyrious.UILib.Setlists
 			addButton.Flyout = new MenuFlyout { Items = { empty, import, internet } };
 
 			// More: importing a SongbookPro backup into the songbook, and clearing it (when whoever shows the page offers them).
-			var moreButton = HomeView.IconButton("M4,12 H6 M11,12 H13 M18,12 H20", L.T("More: import a SongbookPro backup, clear the songbook"));
+			var moreButton = HomeView.IconButton(AppIcons.Load("more"), L.T("More: import a SongbookPro backup, clear the songbook"));
 			moreButton.Click += (_, _) =>
 			{
 				var panel = new StackPanel { Spacing = 16, Width = 360 };
@@ -526,7 +526,7 @@ namespace Lyrious.UILib.Setlists
 		/// those that don't; a media kind's icon likewise, to the songs that have (or don't have) such a
 		/// link (see <see cref="MediaFilterButton"/>). Hidden when no song has tags or media links.
 		/// </summary>
-		private static Control TagFilter(IReadOnlyList<string> tags, HashSet<string> chosen, HashSet<string> without, Action changed, IReadOnlyList<MediaSite> media, HashSet<MediaSite> chosenMedia, HashSet<MediaSite> withoutMedia)
+		internal static Control TagFilter(IReadOnlyList<string> tags, HashSet<string> chosen, HashSet<string> without, Action changed, IReadOnlyList<MediaSite> media, HashSet<MediaSite> chosenMedia, HashSet<MediaSite> withoutMedia)
 		{
 			var filter = new WrapPanel
 			{
@@ -663,7 +663,7 @@ namespace Lyrious.UILib.Setlists
 			// A red ✕ over it while it leaves those songs out.
 			var strike = new Avalonia.Controls.Shapes.Path
 			{
-				Data = Geometry.Parse("M2,2 L14,14 M14,2 L2,14"),
+				Data = Geometry.Parse(AppIcons.Load("without-media")),
 				Stroke = WithoutMediaBrush,
 				StrokeThickness = 2,
 				StrokeLineCap = PenLineCap.Round,
@@ -1005,7 +1005,7 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>Whether the song's name, artist, tags or lyrics contain the text (ignoring case; chords in the lyrics don't get in the way).</summary>
-		private static bool Matches(SongDetails song, string text)
+		internal static bool Matches(SongDetails song, string text)
 			=> song.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase)
 			   || song.Tags.Contains(text, StringComparison.CurrentCultureIgnoreCase)
 			   || song.Artist.Contains(text, StringComparison.CurrentCultureIgnoreCase)
@@ -1066,11 +1066,11 @@ namespace Lyrious.UILib.Setlists
 
 		// The setlist popup's icons: play (notes), a new setlist (a list with a plus), delete (a
 		// trash can); and the magnifying glass in the search box.
-		private const string NoteIcon = "M9,18 V5 L19,3 V16 M9,18 A3,3 0 1 1 3,18 A3,3 0 1 1 9,18 M19,16 A3,3 0 1 1 13,16 A3,3 0 1 1 19,16";
-		private const string NewSetlistIcon = "M4,7 H15 M4,12 H12 M4,17 H10 M17,13 V21 M13,17 H21";
-		private const string TrashIcon = "M5,7 H19 M10,7 V5 H14 V7 M7,7 L8,20 H16 L17,7 M10,11 V16 M14,11 V16";
+		private static string NoteIcon => AppIcons.Load("note");
+		private static string NewSetlistIcon => AppIcons.Load("add-to-setlist");
+		private static string TrashIcon => AppIcons.Load("trash");
 		// An empty check box (a rounded square), for clearing the checks.
-		private const string UncheckedIcon = "M7,4 H17 A3,3 0 0 1 20,7 V17 A3,3 0 0 1 17,20 H7 A3,3 0 0 1 4,17 V7 A3,3 0 0 1 7,4 Z";
+		private static string UncheckedIcon => AppIcons.Load("unchecked");
 
 		/// <summary>
 		/// A list's check tool, just above the list (its check box in line with the items'): a check box
@@ -1176,7 +1176,7 @@ namespace Lyrious.UILib.Setlists
 
 		// The songbook's check tool: none, some or all of the listed songs checked (see DimCheckBoxes).
 		private CheckAllTool? checkAll;
-		internal const string SearchIcon = "M4,10.5 A6.5,6.5 0 1 0 17,10.5 A6.5,6.5 0 1 0 4,10.5 M15.2,15.2 L20,20";
+		internal static string SearchIcon => AppIcons.Load("search");
 
 		private void ShowStatus(string text)
 		{

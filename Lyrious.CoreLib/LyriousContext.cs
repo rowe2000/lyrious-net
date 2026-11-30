@@ -27,6 +27,9 @@ public class LyriousContext : LocalContext<Member, Role>
 	public DbSet<SongSetting> SongSettings { get; set; }
 	public DbSet<ReleaseNote> ReleaseNotes { get; set; }
 
+	/// <summary>The members' logins, for site managers (see <see cref="LoginLog"/>).</summary>
+	public DbSet<LoginLog> LoginLogs { get; set; }
+
 	/// <summary>
 	/// Creates the database if there is none, and brings an existing one up to date: EnsureCreated
 	/// doesn't add columns that were added to the model after the database was made, so they're
@@ -58,6 +61,8 @@ public class LyriousContext : LocalContext<Member, Role>
 			AddColumnIfMissing(nameof(Plays), nameof(Play.SetlistId), sqlite ? "TEXT NULL" : "uniqueidentifier NULL");
 			AddColumnIfMissing(nameof(Plays), nameof(Play.Recording), sqlite ? "TEXT NULL" : $"{NVarChar(Play.MaxRecordingLength)} NULL");
 			AddColumnIfMissing(nameof(Setlists), nameof(Setlist.IsHidden), sqlite ? "INTEGER NOT NULL DEFAULT 0" : "bit NOT NULL DEFAULT 0");
+			AddColumnIfMissing(nameof(Members), nameof(Member.SessionsEndedAt), sqlite ? "TEXT NULL" : "datetime2 NULL");
+			CreateLoginLogsIfMissing(sqlite);
 		}
 
 		return created;
@@ -117,6 +122,29 @@ public class LyriousContext : LocalContext<Member, Role>
 			      [Version] nvarchar(50) NOT NULL DEFAULT '', [Published] bit NOT NULL DEFAULT 0, [Created] datetime2 NOT NULL,
 			      [CreatedAt] datetime2 NOT NULL, [ChangedAt] datetime2 NOT NULL,
 			      [Removed] bit NOT NULL DEFAULT 0, [Checksum] bigint NOT NULL DEFAULT 0);
+			  END
+			  """);
+	}
+
+	/// <summary>The members' logins (added after the first databases were made).</summary>
+	private void CreateLoginLogsIfMissing(bool sqlite)
+	{
+		ExecuteSql(sqlite
+			? """
+			  CREATE TABLE IF NOT EXISTS "LoginLogs" (
+			    "Id" TEXT NOT NULL CONSTRAINT "PK_LoginLogs" PRIMARY KEY,
+			    "MemberId" TEXT NOT NULL, "At" TEXT NOT NULL,
+			    "How" TEXT NOT NULL DEFAULT '', "Result" TEXT NOT NULL DEFAULT '',
+			    "Address" TEXT NULL, "Client" TEXT NULL)
+			  """
+			: """
+			  IF OBJECT_ID('LoginLogs') IS NULL
+			  BEGIN
+			    CREATE TABLE [LoginLogs] (
+			      [Id] uniqueidentifier NOT NULL CONSTRAINT [PK_LoginLogs] PRIMARY KEY,
+			      [MemberId] uniqueidentifier NOT NULL, [At] datetime2 NOT NULL,
+			      [How] nvarchar(20) NOT NULL DEFAULT '', [Result] nvarchar(20) NOT NULL DEFAULT '',
+			      [Address] nvarchar(64) NULL, [Client] nvarchar(200) NULL);
 			  END
 			  """);
 	}

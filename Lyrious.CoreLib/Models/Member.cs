@@ -24,6 +24,13 @@ public sealed class Member : IdentityUser<Guid>, IEntity, IName
     [DataMember] public DateTime? LastLoginAt { get; set; }
 
     /// <summary>
+    /// When a site manager last logged the member out on all their devices: their logins from
+    /// before then stop working, also the ones their devices make by themselves with a saved
+    /// password, until they log in again by typing it. Null if never. Stays on the server.
+    /// </summary>
+    [JsonIgnore] public DateTime? SessionsEndedAt { get; set; }
+
+    /// <summary>
     /// The member's own settings, the same on all their devices (e.g. the colours): a JSON object,
     /// null if none. Private: not part of <see cref="ToPublicProfile"/>, and read and written through
     /// api/member/me/settings only. "{}" once saved with nothing set.

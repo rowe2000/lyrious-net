@@ -11,7 +11,14 @@ namespace Lyrious.UILib.Login
 	/// </summary>
 	public interface IAuthService
 	{
-		Task<LoginResult> LoginAsync(string userName, string password, CancellationToken cancellationToken = default);
+		/// <param name="saved">Logging in by itself with the password saved on this device (at start), not one typed in.</param>
+		Task<LoginResult> LoginAsync(string userName, string password, CancellationToken cancellationToken = default, bool saved = false);
+
+		/// <summary>
+		/// Raised (on any thread) when a site manager has logged the member out on all their devices,
+		/// once this device hears of it: the session has ended, and the saved password should be forgotten.
+		/// </summary>
+		event System.Action? LoggedOutEverywhere;
 
 		/// <summary>Emails a code to the address someone wants to register with (see <see cref="Registration.Code"/>).</summary>
 		Task<AuthResult> SendRegistrationCodeAsync(string email, string? language = null, CancellationToken cancellationToken = default);
@@ -76,6 +83,18 @@ namespace Lyrious.UILib.Login
 		/// </summary>
 		void LogOut();
 
+		/// <summary>
+		/// Whether the app is used without an account (see <see cref="StartGuestSession"/>): the songs
+		/// and setlists stay on this device, and nothing is sent to or fetched from the server.
+		/// </summary>
+		bool IsGuest { get; }
+
+		/// <summary>
+		/// Uses the app without an account, with this device's own songbook (the same each time), and
+		/// without connecting to the server. Logging in ends it.
+		/// </summary>
+		void StartGuestSession();
+
 		/// <summary>The address of the server (host) the app talks to, e.g. https://www.lyrious.se.</summary>
 		string ServerAddress { get; }
 
@@ -96,14 +115,25 @@ namespace Lyrious.UILib.Login
 	public sealed record ServerCheck(string? Address, bool Answers, string? Message);
 
 	/// <summary>The signed-in member, as far as the UI needs to know.</summary>
-	public sealed record AuthenticatedUser(string UserName, string DisplayName);
+	public sealed record AuthenticatedUser(string UserName, string DisplayName)
+	{
+		/// <summary>The one using the app without an account (see <see cref="IAuthService.StartGuestSession"/>).</summary>
+		public static AuthenticatedUser Guest => new(GuestUserName, Localization.L.T("Me"));
+
+		/// <summary>The guest's user name, for what's kept per user on this device; no account can have it (it has a space).</summary>
+		public const string GuestUserName = "guest user";
+
+		/// <summary>Whether this is the one using the app without an account.</summary>
+		public bool IsGuest => UserName == GuestUserName;
+	}
 
 	/// <param name="Code">The code emailed to <paramref name="Email"/> (see <see cref="IAuthService.SendRegistrationCodeAsync"/>).</param>
 	/// <param name="Language">The new member's language ("sv" or "en"): kept as their language setting, for the app and the emails and texts sent to them.</param>
 	/// <param name="PhoneNumber">The phone number registered with instead of an email address (then <paramref name="Email"/> is null, and the code was texted).</param>
 	public sealed record Registration(string UserName, string Password, string DisplayName, string? Email, string? Code = null, string? Language = null, string? PhoneNumber = null);
 
-	public sealed record LoginResult(AuthenticatedUser? User, string? Error)
+	/// <param name="LoggedOutEverywhere">Refused because a site manager logged the member out on all devices since: the saved password should be forgotten.</param>
+	public sealed record LoginResult(AuthenticatedUser? User, string? Error, bool LoggedOutEverywhere = false)
 	{
 		public bool Succeeded => User != null;
 
@@ -133,8 +163,10 @@ namespace Lyrious.UILib.Login
 		{
 		}
 
-		public Task<LoginResult> LoginAsync(string userName, string password, CancellationToken cancellationToken = default)
+		public Task<LoginResult> LoginAsync(string userName, string password, CancellationToken cancellationToken = default, bool saved = false)
 			=> Task.FromResult(LoginResult.Failure(NotConnected));
+
+		public event System.Action? LoggedOutEverywhere { add { } remove { } }
 
 		public Task<AuthResult> SendRegistrationCodeAsync(string email, string? language = null, CancellationToken cancellationToken = default)
 			=> Task.FromResult(AuthResult.Failure(NotConnected));
@@ -183,6 +215,12 @@ namespace Lyrious.UILib.Login
 			=> Task.FromResult(AuthResult.Failure(NotConnected));
 
 		public void LogOut()
+		{
+		}
+
+		public bool IsGuest => false;
+
+		public void StartGuestSession()
 		{
 		}
 	}

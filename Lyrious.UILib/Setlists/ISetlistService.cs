@@ -156,6 +156,24 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Replaces another member's own settings (a JSON object), as a site manager. Needs the server.</summary>
 		Task SaveMemberSettingsAsync(Guid memberId, string settings, CancellationToken cancellationToken = default);
 
+		/// <summary>Another member's email address, phone number and the like, for a site manager. Needs the server.</summary>
+		Task<MemberAccount> GetMemberAccountAsync(Guid memberId, CancellationToken cancellationToken = default);
+
+		/// <summary>Sets another member's email address (counted as theirs), as a site manager; empty removes it. Needs the server.</summary>
+		Task SetMemberEmailAsync(Guid memberId, string? email, CancellationToken cancellationToken = default);
+
+		/// <summary>Sets another member's phone number (counted as verified), as a site manager; empty removes it. The number as kept. Needs the server.</summary>
+		Task<string?> SetMemberPhoneAsync(Guid memberId, string? phoneNumber, CancellationToken cancellationToken = default);
+
+		/// <summary>Gives another member a new password, as a site manager. Needs the server.</summary>
+		Task SetMemberPasswordAsync(Guid memberId, string password, CancellationToken cancellationToken = default);
+
+		/// <summary>Logs another member out on all their devices, which forget the saved password, as a site manager. Needs the server.</summary>
+		Task LogMemberOutEverywhereAsync(Guid memberId, CancellationToken cancellationToken = default);
+
+		/// <summary>Another member's logins, newest first, for a site manager. Needs the server.</summary>
+		Task<IReadOnlyList<LoginEntry>> GetMemberLoginsAsync(Guid memberId, CancellationToken cancellationToken = default);
+
 		/// <summary>Replaces the logged-in member's own settings (a JSON object). Needs the server: throws if it can't be reached.</summary>
 		Task SaveMySettingsAsync(string settings, CancellationToken cancellationToken = default);
 
@@ -176,6 +194,15 @@ namespace Lyrious.UILib.Setlists
 		/// it change on another of their devices.
 		/// </summary>
 		event Action<Guid>? MySongSettingChanged;
+
+		/// <summary>
+		/// Raised (possibly on a background thread) when what was made on this device without an
+		/// account has moved into the logged-in member's account; <see cref="TakeGuestDataMoved"/> says how much.
+		/// </summary>
+		event Action? GuestDataMoved;
+
+		/// <summary>How much moved into the account from using the app without one, once (then null); null if nothing did.</summary>
+		GuestDataMove? TakeGuestDataMoved();
 
 		/// <summary>
 		/// The other members of the band and their own lyrics for the song (empty if they have none),
@@ -277,38 +304,37 @@ namespace Lyrious.UILib.Setlists
 
 		/// <summary>
 		/// Searches Ultimate Guitar by title and/or artist: its free chords and tabs (the first page of
-		/// its results). Not in a browser, which doesn't let a page read another site
-		/// (<see cref="CanSearchUltimateGuitar"/>).
+		/// its results). In a browser, which doesn't let a page read another site, through the Lyrious server.
 		/// </summary>
 		Task<IReadOnlyList<UltimateGuitarSong>> SearchUltimateGuitarAsync(string query, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// A song's chords or tab from its page on Ultimate Guitar (one of <see cref="SearchUltimateGuitarAsync"/>'s
-		/// links), in Ultimate Guitar's own format (see <see cref="UltimateGuitarText"/>). Not in a browser.
+		/// links), in Ultimate Guitar's own format (see <see cref="UltimateGuitarText"/>).
 		/// </summary>
 		Task<UltimateGuitarTab> GetUltimateGuitarTabAsync(Uri link, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Searches Lyrics.com by title and/or artist ("Title - Artist" finds the title, that artist's first):
-		/// its songs, with their pages there for the lyrics (see <see cref="GetLyricsComLyricsAsync"/>). Not in a
-		/// browser (<see cref="CanSearchUltimateGuitar"/>, which goes for this too).
+		/// its songs, with their pages there for the lyrics (see <see cref="GetLyricsComLyricsAsync"/>). In a
+		/// browser through the Lyrious server, as Ultimate Guitar.
 		/// </summary>
 		Task<IReadOnlyList<LyricsComSong>> SearchLyricsComAsync(string query, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// A song's lyrics from its page on Lyrics.com (one of <see cref="SearchLyricsComAsync"/>'s links), as
-		/// plain text; empty when the page doesn't show them (some licensed songs don't). Not in a browser.
+		/// plain text; empty when the page doesn't show them (some licensed songs don't).
 		/// </summary>
 		Task<string> GetLyricsComLyricsAsync(Uri link, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// A Spotify playlist's or album's name and tracks (see <see cref="MediaLinks.SpotifyCollection"/>),
-		/// from its page there. Not in a browser (<see cref="CanSearchUltimateGuitar"/>, which goes for this too).
+		/// from its page there. Not in a browser (<see cref="CanReadSpotify"/>).
 		/// </summary>
 		Task<SpotifyCollection> GetSpotifyCollectionAsync(string kind, string id, CancellationToken cancellationToken = default);
 
-		/// <summary>Whether <see cref="SearchUltimateGuitarAsync"/> works here (not in a browser).</summary>
-		bool CanSearchUltimateGuitar => !OperatingSystem.IsBrowser();
+		/// <summary>Whether <see cref="GetSpotifyCollectionAsync"/> works here (not in a browser, which doesn't let a page read another site).</summary>
+		bool CanReadSpotify => !OperatingSystem.IsBrowser();
 
 		/// <summary>Adds a song to the group's songbook (its first one) and returns it.</summary>
 		Task<SongDetails> CreateSongAsync(Guid groupId, string name, string lyrics, TimeSpan duration, CancellationToken cancellationToken = default);
@@ -330,6 +356,9 @@ namespace Lyrious.UILib.Setlists
 
 		/// <summary>Puts the setlist's songs in this order (by their entries, which stay the same, so the band's current song does too).</summary>
 		Task MoveSongsAsync(Guid setlistId, IReadOnlyList<Guid> entryIds, CancellationToken cancellationToken = default);
+
+		/// <summary>Takes one song out of its setlist (by its entry); the song stays in the songbook.</summary>
+		Task RemoveEntryAsync(Guid setlistItemId, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// A complete export of the server's data, for a site manager logged in elevated: members (without
@@ -388,6 +417,9 @@ namespace Lyrious.UILib.Setlists
 	/// <param name="NextSongOnStopAtEnd">Whether stopping a song at the end of its lyrics goes on to the next song; null (unset) is yes.</param>
 	/// <param name="LyricsHeader">The header above every song's lyrics as stored (see <see cref="Setlists.LyricsHeader"/>): null for the default, empty for none.</param>
 	/// <param name="CurrentSongId">The band's current song when it's played from outside the current setlist (e.g. from the songbook); <paramref name="CurrentSetlistItemId"/> wins when both are set.</param>
+	/// <summary>The songs and setlists made without an account that moved into the member's account.</summary>
+	public sealed record GuestDataMove(int Songs, int Setlists);
+
 	public sealed record GroupSummary(Guid Id, string Name, Guid? CurrentSetlistId, Guid? CurrentSetlistItemId, bool IsPrivate = false, string? MidiExpressions = null, string? MidiCommands = null, string? LyricsHeader = null, bool? NextSongOnStopAtEnd = null, Guid? CurrentSongId = null);
 
 	public enum GroupRole { Member, Conductor, Admin }
@@ -404,6 +436,18 @@ namespace Lyrious.UILib.Setlists
 
 	/// <summary>A server's version as its build recorded it (e.g. "0.1.14.0"), with the git branch and commit when known.</summary>
 	public sealed record ServerVersion(string Version, string? Branch, string? Commit);
+
+	/// <summary>A member's account details, as a site manager sees them.</summary>
+	/// <param name="HasPassword">Whether they have a password (an account an admin made has none until its owner sets one).</param>
+	/// <param name="SessionsEndedAt">When they were last logged out on all devices; null if never.</param>
+	public sealed record MemberAccount(string? Email, bool EmailConfirmed, string? PhoneNumber, bool PhoneNumberConfirmed, bool HasPassword, DateTime? SessionsEndedAt);
+
+	/// <summary>One login to a member's account, from the login log.</summary>
+	/// <param name="How">"typed", "saved" (the saved password, at start), "renewed" (again in the background) or "elevated" (as site manager).</param>
+	/// <param name="Result">"ok", "wrong-password", "disabled" or "logged-out" (refused after a logout on all devices).</param>
+	/// <param name="Address">The internet address it came from, if known.</param>
+	/// <param name="Client">The app and system it came from, if known.</param>
+	public sealed record LoginEntry(DateTime At, string How, string Result, string? Address, string? Client);
 
 	/// <summary>A member as the site manager's page lists them.</summary>
 	public sealed record SiteMember(Guid Id, string Name, string UserName, DateTime? LastLogin);
@@ -510,10 +554,20 @@ namespace Lyrious.UILib.Setlists
 		public Task SaveReleaseNoteAsync(ReleaseNoteEntry note, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task<string?> GetMemberSettingsAsync(Guid memberId, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task SaveMemberSettingsAsync(Guid memberId, string settings, CancellationToken cancellationToken = default) => throw NotConnected();
+		public Task<MemberAccount> GetMemberAccountAsync(Guid memberId, CancellationToken cancellationToken = default) => throw NotConnected();
+		public Task SetMemberEmailAsync(Guid memberId, string? email, CancellationToken cancellationToken = default) => throw NotConnected();
+		public Task<string?> SetMemberPhoneAsync(Guid memberId, string? phoneNumber, CancellationToken cancellationToken = default) => throw NotConnected();
+		public Task SetMemberPasswordAsync(Guid memberId, string password, CancellationToken cancellationToken = default) => throw NotConnected();
+		public Task LogMemberOutEverywhereAsync(Guid memberId, CancellationToken cancellationToken = default) => throw NotConnected();
+		public Task<IReadOnlyList<LoginEntry>> GetMemberLoginsAsync(Guid memberId, CancellationToken cancellationToken = default) => throw NotConnected();
 		public event Action<string>? MySettingsChanged { add { } remove { } }
 		public Task<MySongSetting> GetMySongSettingAsync(Guid songId, CancellationToken cancellationToken = default) => Task.FromResult(MySongSetting.None);
 		public Task SaveMySongSettingAsync(Guid songId, MySongSetting setting, CancellationToken cancellationToken = default) => throw NotConnected();
 		public event Action<Guid>? MySongSettingChanged { add { } remove { } }
+
+		public event Action? GuestDataMoved { add { } remove { } }
+
+		public GuestDataMove? TakeGuestDataMoved() => null;
 		public Task<IReadOnlyList<MemberLyrics>> GetMembersLyricsAsync(Guid groupId, Guid songId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<MemberLyrics>>([]);
 		public Task SaveMemberLyricsAsync(Guid songId, Guid memberId, string lyrics, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task RemoveMemberAsync(Guid groupId, Guid memberId, CancellationToken cancellationToken = default) => throw NotConnected();
@@ -551,6 +605,7 @@ namespace Lyrious.UILib.Setlists
 		public Task AddSongsAsync(Guid setlistId, IReadOnlyList<Guid> songIds, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task ReplaceSongsAsync(Guid setlistId, IReadOnlyList<Guid> songIds, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task MoveSongsAsync(Guid setlistId, IReadOnlyList<Guid> entryIds, CancellationToken cancellationToken = default) => throw NotConnected();
+		public Task RemoveEntryAsync(Guid setlistItemId, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task<byte[]> ExportAllDataAsync(bool sqlite, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task<ServerVersion?> GetServerVersionAsync(CancellationToken cancellationToken = default) => Task.FromResult<ServerVersion?>(null);
 		public Task SelectSetlistAsync(Guid groupId, Guid setlistId, CancellationToken cancellationToken = default) => throw NotConnected();

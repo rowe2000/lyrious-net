@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Lyrious.Client.Offline;
 using Lyrious.UILib;
+using Lyrious.UILib.Login;
 using Lyrious.UILib.Setlists;
 using Lyrious.UILib.Localization;
 
@@ -166,6 +167,11 @@ public sealed class HttpSetlistService : ISetlistService
             StatusChanged?.Invoke();
         }
 
+        if (auth.IsGuest)
+        {
+            SeedGuest(cache);
+        }
+
         // Before the sync: whether this instance sends the changes is known by then.
         JoinInstances(memberId);
 
@@ -180,7 +186,164 @@ public sealed class HttpSetlistService : ISetlistService
             System.Diagnostics.Debug.WriteLine($"Sync after login failed: {ex.Message}");
         }
 
+        // Before anything is shown: the songs made without an account are in it already.
+        if (!auth.IsGuest)
+        {
+            MoveGuestDataIn(current);
+        }
+
         return current;
+    }
+
+    // The guest's songs wait for the account's private band, which the first sync with the server brings.
+    private bool guestDataWaiting;
+    private GuestDataMove? guestDataMoved;
+
+    public event Action? GuestDataMoved;
+
+    public GuestDataMove? TakeGuestDataMoved()
+    {
+        var moved = guestDataMoved;
+        guestDataMoved = null;
+        return moved;
+    }
+
+    /// <summary>
+    /// What was made on this device without an account (songs, setlists, sessions and the member's
+    /// own song settings) moves into the logged-in member's private band and songbook, and is sent
+    /// to the server like any change made here; the guest's copy is then emptied, so logging out
+    /// starts a new, empty songbook. The guest's own member, band and songbook stay behind (only the
+    /// server makes private bands). Waits while the account's private band isn't known yet.
+    /// </summary>
+    private void MoveGuestDataIn(EntityCache account)
+    {
+        guestDataWaiting = false;
+        if (auth.GuestMemberId is not { } guestId || guestId == account.MemberId || store.Get($"cache.{guestId}") == null)
+        {
+            return;
+        }
+
+        var guest = EntityCache.Load(store, guestId);
+        List<JsonObject> Live(string type) => guest.All(type).Where(entity => !EntityCache.IsRemoved(entity)).ToList();
+        static Guid? IdField(JsonObject entity, string field) => Guid.TryParse((string?)entity[field], out var id) ? id : null;
+
+        var songs = Live("song");
+        var setlists = Live("setlist");
+        var playlogs = Live("playlog");
+        if (songs.Count == 0 && setlists.Count == 0 && playlogs.Count == 0)
+        {
+            store.Set($"cache.{guestId}", null);
+            return;
+        }
+
+        // The account's private band (the member alone in it) and its songbook.
+        var memberId = account.MemberId;
+        var memberships = account.All("membership").Where(m => !EntityCache.IsRemoved(m) && IdField(m, "memberId") == memberId).Select(m => IdField(m, "groupId")).ToHashSet();
+        var privateGroup = account.All("group").FirstOrDefault(g => !EntityCache.IsRemoved(g) && (bool?)g["isPrivate"] == true && memberships.Contains(EntityCache.IdOf(g)));
+        var songbook = privateGroup == null ? null
+            : account.All("songbook").FirstOrDefault(b => !EntityCache.IsRemoved(b) && IdField(b, "groupId") == EntityCache.IdOf(privateGroup));
+        if (privateGroup == null || songbook == null)
+        {
+            guestDataWaiting = true;
+            return;
+        }
+
+        var groupId = EntityCache.IdOf(privateGroup).ToString();
+        var songbookId = EntityCache.IdOf(songbook).ToString();
+        // Each kept with its id, so what refers to it still does; only what belonged to the guest is changed.
+        JsonObject Moved(JsonObject entity, params (string Field, string Value)[] fields)
+        {
+            var copy = (JsonObject)entity.DeepClone();
+            foreach (var (field, value) in fields)
+            {
+                copy[field] = value;
+            }
+
+            return copy;
+        }
+
+        var songIds = songs.Select(EntityCache.IdOf).ToHashSet();
+        var setlistIds = setlists.Select(EntityCache.IdOf).ToHashSet();
+        var playlogIds = playlogs.Select(EntityCache.IdOf).ToHashSet();
+        // In the order the server needs them: what's referred to first.
+        foreach (var song in songs)
+        {
+            account.Create("song", Moved(song, ("songbookId", songbookId)));
+        }
+
+        foreach (var setlist in setlists)
+        {
+            account.Create("setlist", Moved(setlist, ("groupId", groupId)));
+        }
+
+        foreach (var item in Live("setlistitem").Where(i => IdField(i, "songId") is { } song && songIds.Contains(song) && IdField(i, "setlistId") is { } list && setlistIds.Contains(list)))
+        {
+            account.Create("setlistitem", Moved(item));
+        }
+
+        foreach (var playlog in playlogs)
+        {
+            account.Create("playlog", Moved(playlog, ("groupId", groupId)));
+        }
+
+        foreach (var play in Live("play").Where(p => IdField(p, "playlogId") is { } log && playlogIds.Contains(log) && IdField(p, "songId") is { } song && songIds.Contains(song)))
+        {
+            // A setlist that wasn't moved (deleted) isn't referred to.
+            var moved = Moved(play, ("conductorId", memberId.ToString()));
+            if (IdField(play, "setlistId") is { } list && !setlistIds.Contains(list))
+            {
+                moved["setlistId"] = null;
+            }
+
+            account.Create("play", moved);
+        }
+
+        foreach (var setting in Live("songsetting").Where(o => IdField(o, "songId") is { } song && songIds.Contains(song)))
+        {
+            account.Create("songsetting", Moved(setting, ("memberId", memberId.ToString())));
+        }
+
+        store.Set($"cache.{guestId}", null);
+        System.Diagnostics.Debug.WriteLine($"Moved {songs.Count} songs, {setlists.Count} setlists and {playlogs.Count} sessions made without an account into the account.");
+        guestDataMoved = new GuestDataMove(songs.Count, setlists.Count);
+        GuestDataMoved?.Invoke();
+        Queued(account);
+    }
+
+    /// <summary>
+    /// Without an account, this device is the guest's server: the first time, it makes what the
+    /// server makes for a new member (them, their private band with them as its admin, and its
+    /// songbook), straight into the copy on the device. They're never sent anywhere.
+    /// </summary>
+    private static void SeedGuest(EntityCache guest)
+    {
+        if (guest.All("group").Any(group => !EntityCache.IsRemoved(group)))
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow.ToString("O");
+        var memberId = guest.MemberId;
+        var groupId = Guid.NewGuid();
+        guest.Merge("member", [new JsonObject
+        {
+            ["id"] = memberId.ToString(), ["userName"] = AuthenticatedUser.GuestUserName, ["name"] = AuthenticatedUser.Guest.DisplayName,
+            ["joinedGroupId"] = groupId.ToString(), ["createdAt"] = now, ["changedAt"] = now, ["removed"] = false,
+        }]);
+        guest.Merge("group", [new JsonObject
+        {
+            ["id"] = groupId.ToString(), ["name"] = "Private", ["isPrivate"] = true,
+            ["createdAt"] = now, ["changedAt"] = now, ["removed"] = false, ["checksum"] = 0,
+        }]);
+        guest.Merge("membership", [new JsonObject
+        {
+            ["id"] = Guid.NewGuid().ToString(), ["roleEnum"] = 2, ["membershipStatusEnum"] = 2,
+            ["groupId"] = groupId.ToString(), ["memberId"] = memberId.ToString(), ["createdAt"] = now, ["removed"] = false,
+        }]);
+        guest.Merge("songbook", [new JsonObject
+        {
+            ["id"] = Guid.NewGuid().ToString(), ["name"] = "Default", ["groupId"] = groupId.ToString(), ["removed"] = false,
+        }]);
     }
 
     /// <summary>Records a change made here and sends it in the background (now if online, later if not).</summary>
@@ -513,6 +676,12 @@ public sealed class HttpSetlistService : ISetlistService
         if (cache is not { } current)
         {
             return;
+        }
+
+        // The account's private band has come: the songs made without an account can move in now.
+        if (guestDataWaiting && !auth.IsGuest)
+        {
+            MoveGuestDataIn(current);
         }
 
         // Joined another group in another session while this one was offline or not listening?
@@ -1323,6 +1492,11 @@ public sealed class HttpSetlistService : ISetlistService
 
     public async Task<ServerVersion?> GetServerVersionAsync(CancellationToken cancellationToken = default)
     {
+        if (auth.IsGuest)
+        {
+            return null; // Without an account the app doesn't talk to the server.
+        }
+
         using var response = await auth.Http.GetAsync("api/version", cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
@@ -1349,6 +1523,76 @@ public sealed class HttpSetlistService : ISetlistService
     public async Task SaveMemberSettingsAsync(Guid memberId, string settings, CancellationToken cancellationToken = default)
     {
         using var response = await SendMySettingsAsync(HttpMethod.Put, settings, cancellationToken, $"api/member/{memberId}/settings");
+    }
+
+    public async Task<MemberAccount> GetMemberAccountAsync(Guid memberId, CancellationToken cancellationToken = default)
+    {
+        using var response = await SendForMemberAsync(HttpMethod.Get, $"api/auth/members/{memberId}/account", null, cancellationToken);
+        var account = await response.Content.ReadFromJsonAsync(ClientJsonContext.Default.MemberAccountDto, cancellationToken)
+            ?? throw new InvalidOperationException(L.T("The server sent an unexpected response."));
+        return new MemberAccount(account.Email, account.EmailConfirmed, account.PhoneNumber, account.PhoneNumberConfirmed, account.HasPassword,
+            account.SessionsEndedAt is { } ended ? DateTime.SpecifyKind(ended, DateTimeKind.Utc) : null);
+    }
+
+    public async Task SetMemberEmailAsync(Guid memberId, string? email, CancellationToken cancellationToken = default)
+    {
+        using var response = await SendForMemberAsync(HttpMethod.Put, $"api/auth/members/{memberId}/email", email?.Trim(), cancellationToken);
+    }
+
+    public async Task<string?> SetMemberPhoneAsync(Guid memberId, string? phoneNumber, CancellationToken cancellationToken = default)
+    {
+        using var response = await SendForMemberAsync(HttpMethod.Put, $"api/auth/members/{memberId}/phone", phoneNumber?.Trim(), cancellationToken);
+        var kept = (await response.Content.ReadFromJsonAsync(ClientJsonContext.Default.PhoneCodeRequest, cancellationToken))?.PhoneNumber;
+        return string.IsNullOrWhiteSpace(kept) ? null : kept;
+    }
+
+    public async Task SetMemberPasswordAsync(Guid memberId, string password, CancellationToken cancellationToken = default)
+    {
+        using var response = await SendForMemberAsync(HttpMethod.Put, $"api/auth/members/{memberId}/password", password, cancellationToken);
+    }
+
+    public async Task LogMemberOutEverywhereAsync(Guid memberId, CancellationToken cancellationToken = default)
+    {
+        using var response = await SendForMemberAsync(HttpMethod.Post, $"api/auth/members/{memberId}/log-out-everywhere", null, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<LoginEntry>> GetMemberLoginsAsync(Guid memberId, CancellationToken cancellationToken = default)
+    {
+        using var response = await SendForMemberAsync(HttpMethod.Get, $"api/auth/members/{memberId}/logins", null, cancellationToken);
+        var logins = await response.Content.ReadFromJsonAsync(ClientJsonContext.Default.LoginLogDtoArray, cancellationToken) ?? [];
+        return logins
+            .Select(login => new LoginEntry(DateTime.SpecifyKind(login.At, DateTimeKind.Utc), login.How ?? "", login.Result ?? "", login.Address, login.Client))
+            .ToArray();
+    }
+
+    /// <summary>
+    /// A site manager's call about another member's account (api/auth/members/...), with
+    /// <paramref name="value"/> as its body when given. Throws with the server's reason when it refuses.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendForMemberAsync(HttpMethod method, string path, string? value, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(auth.AccessToken))
+        {
+            throw new InvalidOperationException(L.T("This needs a connection to the server."));
+        }
+
+        using var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", auth.AccessToken);
+        // A put always has its value, also none (which removes it).
+        if (method == HttpMethod.Put || value != null)
+        {
+            request.Content = JsonContent.Create(new ValueRequest(value), ClientJsonContext.Default.ValueRequest);
+        }
+
+        var response = await auth.Http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await HttpAuthService.ReadErrorAsync(response, cancellationToken);
+            response.Dispose();
+            throw new InvalidOperationException(error);
+        }
+
+        return response;
     }
 
     /// <summary>
@@ -1609,6 +1853,19 @@ public sealed class HttpSetlistService : ISetlistService
         Queued(current);
     }
 
+    /// <summary>Takes the entry out of its setlist (the API keeps it, marked as removed); nothing if it's gone already.</summary>
+    public async Task RemoveEntryAsync(Guid setlistItemId, CancellationToken cancellationToken = default)
+    {
+        var current = await CacheAsync();
+        if (Find(current, "setlistitem", setlistItemId, ClientJsonContext.Default.SetlistItemDto) == null)
+        {
+            return;
+        }
+
+        current.Delete("setlistitem", setlistItemId);
+        Queued(current);
+    }
+
     public Task SelectSetlistAsync(Guid groupId, Guid setlistId, CancellationToken cancellationToken = default)
         => SelectAsync(groupId, setlistId, null);
 
@@ -1734,6 +1991,19 @@ public sealed class HttpSetlistService : ISetlistService
             .ToArray();
     }
 
+    /// <summary>
+    /// A page on Ultimate Guitar or Lyrics.com (<paramref name="address"/> on the site's own address, or
+    /// a whole address there). In a browser, which doesn't let a page read another site, through the
+    /// Lyrious server (api/online/page), which answers with the site's page and status as they are.
+    /// </summary>
+    private async Task<HttpResponseMessage> GetSitePageAsync(HttpClient site, string address, CancellationToken cancellationToken)
+    {
+        var page = new Uri(site.BaseAddress!, address);
+        return OperatingSystem.IsBrowser()
+            ? await auth.Http.GetAsync($"api/online/page?url={Uri.EscapeDataString(page.AbsoluteUri)}", cancellationToken)
+            : await site.GetAsync(page, cancellationToken);
+    }
+
     /// <summary>Ultimate Guitar, for its search (see <see cref="SearchUltimateGuitarAsync"/>).</summary>
     private static readonly HttpClient UltimateGuitar = CreateUltimateGuitarClient();
 
@@ -1756,12 +2026,7 @@ public sealed class HttpSetlistService : ISetlistService
     /// </summary>
     public async Task<IReadOnlyList<UltimateGuitarSong>> SearchUltimateGuitarAsync(string query, CancellationToken cancellationToken = default)
     {
-        if (OperatingSystem.IsBrowser())
-        {
-            throw new PlatformNotSupportedException(L.T("Ultimate Guitar can't be searched from a browser."));
-        }
-
-        using var response = await UltimateGuitar.GetAsync($"search.php?search_type=title&value={Uri.EscapeDataString(query.Trim())}", cancellationToken);
+        using var response = await GetSitePageAsync(UltimateGuitar, $"search.php?search_type=title&value={Uri.EscapeDataString(query.Trim())}", cancellationToken);
         // Nothing found is answered with "not found".
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -1806,17 +2071,12 @@ public sealed class HttpSetlistService : ISetlistService
     /// </summary>
     public async Task<UltimateGuitarTab> GetUltimateGuitarTabAsync(Uri link, CancellationToken cancellationToken = default)
     {
-        if (OperatingSystem.IsBrowser())
-        {
-            throw new PlatformNotSupportedException(L.T("Ultimate Guitar can't be searched from a browser."));
-        }
-
         if (link.Scheme != Uri.UriSchemeHttps || !link.Host.Equals("tabs.ultimate-guitar.com", StringComparison.OrdinalIgnoreCase))
         {
             throw new ArgumentException(L.T("That isn't a song's page on Ultimate Guitar."), nameof(link));
         }
 
-        using var response = await UltimateGuitar.GetAsync(link, cancellationToken);
+        using var response = await GetSitePageAsync(UltimateGuitar, link.AbsoluteUri, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             throw new HttpRequestException(L.T("Ultimate Guitar answered {0} {1}.", (int)response.StatusCode, response.ReasonPhrase), null, response.StatusCode);
@@ -1868,11 +2128,6 @@ public sealed class HttpSetlistService : ISetlistService
     /// </summary>
     public async Task<IReadOnlyList<LyricsComSong>> SearchLyricsComAsync(string query, CancellationToken cancellationToken = default)
     {
-        if (OperatingSystem.IsBrowser())
-        {
-            throw new PlatformNotSupportedException(L.T("Lyrics.com can't be searched from a browser."));
-        }
-
         var words = query.Trim();
         var dash = words.IndexOf(" - ", StringComparison.Ordinal);
         var title = dash > 0 ? words[..dash].Trim() : words;
@@ -1890,9 +2145,9 @@ public sealed class HttpSetlistService : ISetlistService
     }
 
     /// <summary>The songs on one of Lyrics.com's search pages, each once (its page's address), in the page's order.</summary>
-    private static async Task<IReadOnlyList<LyricsComSong>> SearchLyricsComPageAsync(string address, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<LyricsComSong>> SearchLyricsComPageAsync(string address, CancellationToken cancellationToken)
     {
-        using var response = await LyricsCom.GetAsync(address, cancellationToken);
+        using var response = await GetSitePageAsync(LyricsCom, address, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             throw new HttpRequestException(L.T("Lyrics.com answered {0} {1}.", (int)response.StatusCode, response.ReasonPhrase), null, response.StatusCode);
@@ -1931,17 +2186,12 @@ public sealed class HttpSetlistService : ISetlistService
     /// </summary>
     public async Task<string> GetLyricsComLyricsAsync(Uri link, CancellationToken cancellationToken = default)
     {
-        if (OperatingSystem.IsBrowser())
-        {
-            throw new PlatformNotSupportedException(L.T("Lyrics.com can't be searched from a browser."));
-        }
-
         if (!IsLyricsComSongPage(link))
         {
             throw new ArgumentException(L.T("That isn't a song's page on Lyrics.com."), nameof(link));
         }
 
-        using var response = await LyricsCom.GetAsync(link, cancellationToken);
+        using var response = await GetSitePageAsync(LyricsCom, link.AbsoluteUri, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             throw new HttpRequestException(L.T("Lyrics.com answered {0} {1}.", (int)response.StatusCode, response.ReasonPhrase), null, response.StatusCode);

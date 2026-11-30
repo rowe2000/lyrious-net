@@ -81,6 +81,12 @@ namespace Lyrious.UILib
 		/// </summary>
 		public const string UserSettingsPending = "user-settings-pending";
 
+		/// <summary>The member id this device uses without an account (see <see cref="Login.IAuthService.StartGuestSession"/>), kept so its songbook is the same each time.</summary>
+		public const string GuestMemberId = "guest-member-id";
+
+		/// <summary>The username (or email or phone) last logged in with on this device, filled in on the login page.</summary>
+		public const string LastUserName = "last-user-name";
+
 		/// <summary>The size of the whole interface, e.g. "1.25"; none for normal size (see <see cref="UiScale"/>).</summary>
 		public const string UiScale = "ui-scale";
 
