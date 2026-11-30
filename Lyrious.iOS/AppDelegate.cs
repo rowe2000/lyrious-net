@@ -18,6 +18,8 @@ public partial class AppDelegate : AvaloniaAppDelegate<App>
     {
         return base.CustomizeAppBuilder(builder)
             .WithInterFont()
-            .WithLyriousFonts();
+            .WithLyriousFonts()
+            // The screen stays on while the app is in front (no dimming or locking on stage).
+            .AfterSetup(_ => UIKit.UIApplication.SharedApplication.IdleTimerDisabled = true);
     }
 }

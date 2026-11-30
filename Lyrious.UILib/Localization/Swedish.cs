@@ -980,6 +980,7 @@ namespace Lyrious.UILib.Localization
 			["Done changing songs"] = "Klar med att ändra låtar",
 			["Put the songs back as they were (Escape)"] = "Lägg tillbaka låtarna som de var (Escape)",
 			["Drag to move {0}"] = "Dra för att flytta {0}",
+			["Drag to move {0}, swipe sideways to remove it"] = "Dra för att flytta {0}, svep åt sidan för att ta bort den",
 			["Uncheck all songs"] = "Avmarkera alla låtar",
 			["Check all songs"] = "Markera alla låtar",
 			["Check all"] = "Markera alla",

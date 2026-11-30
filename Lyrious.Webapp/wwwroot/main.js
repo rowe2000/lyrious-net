@@ -796,3 +796,30 @@ const config = dotnetRuntime.getConfig();
 await settingsLoaded;
 
 await dotnetRuntime.runMain(config.mainAssemblyName, [globalThis.location.href, (await ownServer) ? "own-server" : ""]);
+
+// The screen stays on while the app shows (no dimming or locking on stage): the Screen Wake Lock. A
+// browser lets it go when the page is hidden (another tab, the phone locked by hand), so it's asked for
+// again each time the page shows, and at a tap or key should the browser have refused it before one.
+(() => {
+    if (!("wakeLock" in navigator)) {
+        return;
+    }
+
+    let lock = null;
+    async function keepOn() {
+        if (lock !== null || document.visibilityState !== "visible") {
+            return;
+        }
+        try {
+            lock = await navigator.wakeLock.request("screen");
+            lock.addEventListener("release", () => { lock = null; });
+        } catch (e) {
+            lock = null; // not allowed now (e.g. low battery): tried again later
+        }
+    }
+
+    document.addEventListener("visibilitychange", keepOn);
+    document.addEventListener("pointerup", keepOn);
+    document.addEventListener("keyup", keepOn);
+    keepOn();
+})();

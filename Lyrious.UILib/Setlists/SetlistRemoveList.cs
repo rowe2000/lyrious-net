@@ -57,12 +57,9 @@ namespace Lyrious.UILib.Setlists
 		private Control Row(SetlistEntry entry)
 		{
 			// The song as the drawer shows it, a trash can in front of it (in the row's text colour).
-			var trash = new Border
-			{
-				Child = AppIcons.Create(AppIcons.Trash, 20),
-				Margin = new Thickness(-6, -6, 10, -6),
-				VerticalAlignment = VerticalAlignment.Center,
-			};
+			// In the middle of its square box, where the move symbol is when moving (see SetlistMoveList.IconBox).
+			var trash = SetlistMoveList.IconBox(AppIcons.Trash);
+			trash.Margin = new Thickness(-6, -6, 10, -6);
 			DockPanel.SetDock(trash, Dock.Left);
 			var face = this.face(entry, trash);
 

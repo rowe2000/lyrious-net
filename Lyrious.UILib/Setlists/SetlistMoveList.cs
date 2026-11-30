@@ -31,6 +31,8 @@ namespace Lyrious.UILib.Setlists
 	{
 		// ↕: a line with an arrow head at each end.
 		private static string GripIcon => AppIcons.Load("move");
+		// ↕ with a small trash can beside it: moving and removing (a song is dragged, or swiped out).
+		private static string MoveRemoveIcon => AppIcons.Load("move-remove");
 		// As in the setlist (see SongsView.SongListSpacing), or as given.
 		private readonly double Spacing;
 		// A song as the list where it's moved shows it (see the constructor's face), or null for the setlist's.
@@ -319,26 +321,13 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>One song: its row as in the setlist, with the move symbol in place of the check box.</summary>
 		private Control Row(SetlistEntry entry)
 		{
-			var gripIcon = new Path
-			{
-				Data = Geometry.Parse(GripIcon),
-				StrokeThickness = 2,
-				StrokeLineCap = PenLineCap.Round,
-				StrokeJoin = PenLineJoin.Round,
-				Width = 20,
-				Height = 20,
-				Stretch = Stretch.Uniform,
-			};
-			// In the row's text colour, as the theme gives it (also on the highlighted current song).
-			gripIcon.Bind(Shape.StrokeProperty, gripIcon.GetObservable(Avalonia.Controls.Documents.TextElement.ForegroundProperty));
+			// In the middle of a box the size of the check box, in the row's text colour (see IconBox). With
+			// removing too, one icon for both (↕ and a trash can).
+			var grip = IconBox(removable ? MoveRemoveIcon : GripIcon);
+			var gripIcon = grip.Child!;
 			// Where the check box is in the setlist (see SongsView.CheckableRow): a little into the row's left padding.
-			var grip = new Border
-			{
-				Child = gripIcon,
-				Margin = new Thickness(-6, -6, 10, -6),
-				VerticalAlignment = VerticalAlignment.Center,
-			};
-			ToolTip.SetTip(grip, L.T("Drag to move {0}", entry.Song.Name));
+			grip.Margin = new Thickness(-6, -6, 10, -6);
+			ToolTip.SetTip(grip, removable ? L.T("Drag to move {0}, swipe sideways to remove it", entry.Song.Name) : L.T("Drag to move {0}", entry.Song.Name));
 			DockPanel.SetDock(grip, Dock.Left);
 			// With songs checked, only they move: the others show no move symbol (its place kept, so
 			// the names line up) and can't be taken. The move symbol is only that: it never checks or
@@ -353,9 +342,7 @@ namespace Lyrious.UILib.Setlists
 			// The row as the setlist shows it: a list button (not pressable here; the drag is the card's).
 			var face = this.face?.Invoke(entry, grip) ?? new Button
 			{
-				Content = removable
-					? new DockPanel { Children = { TrashIcon(), grip, SongsView.SongRow(entry.Song, null, entry.Id == currentEntryId, SongsView.SongListExtraHeight) } }
-					: new DockPanel { Children = { grip, SongsView.SongRow(entry.Song, null, entry.Id == currentEntryId, SongsView.SongListExtraHeight) } },
+				Content = new DockPanel { Children = { grip, SongsView.SongRow(entry.Song, null, entry.Id == currentEntryId, SongsView.SongListExtraHeight) } },
 				HorizontalAlignment = HorizontalAlignment.Stretch,
 				HorizontalContentAlignment = HorizontalAlignment.Stretch,
 				Padding = SongsView.SongListRowPadding,
@@ -432,18 +419,26 @@ namespace Lyrious.UILib.Setlists
 			return card;
 		}
 
-		/// <summary>A small trash can at the right end of a song, while songs can be removed too (by swiping them).</summary>
-		private static Control TrashIcon()
+		/// <summary>The size of the square box a move or trash icon sits in: the check box's, whose place the move symbol takes.</summary>
+		internal const double IconBoxSize = 20;
+
+		/// <summary>
+		/// An icon (e.g. the move symbol or a trash can) in the middle of a square box the size of the check
+		/// box, both ways: drawn on its whole 24×24 grid (see AppIcons.Create), so a narrow icon such as the
+		/// move symbol stays in the middle instead of being stretched to the box's left. In the row's text colour.
+		/// </summary>
+		internal static Border IconBox(string data)
 		{
-			var trash = new Border
+			var icon = AppIcons.Create(data, IconBoxSize);
+			icon.HorizontalAlignment = HorizontalAlignment.Center;
+			icon.VerticalAlignment = VerticalAlignment.Center;
+			return new Border
 			{
-				Child = AppIcons.Create(AppIcons.Trash, 18),
-				Margin = new Thickness(10, -6, -4, -6),
-				Opacity = 0.7,
+				Width = IconBoxSize,
+				Height = IconBoxSize,
+				Child = icon,
 				VerticalAlignment = VerticalAlignment.Center,
 			};
-			DockPanel.SetDock(trash, Dock.Right);
-			return trash;
 		}
 
 		/// <summary>Whether the press is on the move symbol, with a little room around it for a finger (it isn't hit itself: the row's face isn't).</summary>

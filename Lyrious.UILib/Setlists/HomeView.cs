@@ -2587,7 +2587,8 @@ namespace Lyrious.UILib.Setlists
 				ShowSearch(false);
 				var entries = await EntriesAsync(setlist);
 				++drawerLoad;
-				var face = (Func<SetlistEntry, Control, Button>)((entry, icon) => RoundedHighlight(DrawerSongButton(entry, icon, DrawerTrashIcon())));
+				// The songs as the drawer shows them, each with the move-and-remove icon (see SetlistMoveList).
+				var face = (Func<SetlistEntry, Control, Button>)((entry, icon) => RoundedHighlight(DrawerSongButton(entry, icon)));
 				var changing = new SetlistMoveList(entries, null, currentEntryId, face, DrawerSongSpacing, scrolls: false, removable: true);
 				IReadOnlyList<SetlistEntry>? order = null;
 				var removed = new List<Guid>();
@@ -3129,7 +3130,7 @@ namespace Lyrious.UILib.Setlists
 		/// song. With an <paramref name="icon"/> (moving or removing songs) the icon is in front of it and
 		/// the button isn't pressable (the list handles the drag or swipe).
 		/// </summary>
-		/// <param name="trailing">Another icon, at the right end (e.g. a trash can while songs can be removed too).</param>
+		/// <param name="trailing">Another icon, at the right end.</param>
 		private Button DrawerSongButton(SetlistEntry entry, Control? icon = null, Control? trailing = null)
 		{
 			// The card alone, or with the icons around it (a control can be in one place only).
@@ -3167,15 +3168,6 @@ namespace Lyrious.UILib.Setlists
 
 			return row;
 		}
-
-		/// <summary>A small trash can at the right of a song, while the drawer's songs can be removed (by swiping them).</summary>
-		private static Control DrawerTrashIcon() => new Border
-		{
-			Child = AppIcons.Create(AppIcons.Trash, 18),
-			Margin = new Thickness(10, -6, -4, -6),
-			Opacity = 0.7,
-			VerticalAlignment = VerticalAlignment.Center,
-		};
 
 		/// <summary>How long the right drawer stays after a song is chosen in it, and how long it then takes to slide away.</summary>
 		private static readonly TimeSpan DrawerStay = TimeSpan.FromSeconds(1);

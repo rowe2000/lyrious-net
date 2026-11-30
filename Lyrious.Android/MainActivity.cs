@@ -16,4 +16,10 @@ namespace Lyrious.Android;
 [IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable], DataScheme = "lyrious")]
 public class MainActivity : AvaloniaMainActivity
 {
+    /// <summary>Keeps the screen on while the app shows (no dimming or locking on stage), as long as it's in front.</summary>
+    protected override void OnCreate(global::Android.OS.Bundle? savedInstanceState)
+    {
+        base.OnCreate(savedInstanceState);
+        Window?.AddFlags(global::Android.Views.WindowManagerFlags.KeepScreenOn);
+    }
 }

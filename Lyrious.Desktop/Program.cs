@@ -52,6 +52,9 @@ internal class Program
             _ = sharing.StartAsync(LanSharingSettings.Port).ContinueWith(_ => { }, System.Threading.Tasks.TaskScheduler.Default);
         }
 
+        // The screen stays on while the app runs (no dimming or locking on stage).
+        ScreenAwake.Keep();
+
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
