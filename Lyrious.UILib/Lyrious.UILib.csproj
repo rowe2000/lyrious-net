@@ -18,4 +18,10 @@
     <EmbeddedResource Include="Icons\*.svg" LogicalName="Lyrious.UILib.Icons.%(Filename).svg" />
     <EmbeddedResource Include="..\branding\lyrious-logo.svg" LogicalName="Lyrious.UILib.Icons.logo.svg" />
   </ItemGroup>
+
+  <!-- The app's typeface, Barlow (SIL Open Font License, see Assets/Fonts/OFL.txt), built in so every
+       platform shows the same font (see LyriousFonts). -->
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\Fonts\*.ttf" />
+  </ItemGroup>
 </Project>

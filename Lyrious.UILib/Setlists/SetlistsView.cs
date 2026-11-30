@@ -33,6 +33,9 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Raised with a setlist's songs in their new order when the member moved one (see <see cref="SetlistMoveList"/>).</summary>
 		public event Action<SetlistSummary, IReadOnlyList<SetlistEntry>>? SongsMoved;
 
+		/// <summary>Raised with a setlist and a song the member swiped out of it (while moving and removing songs).</summary>
+		public event Action<SetlistSummary, SetlistEntry>? SongRemoved;
+
 		// What a selected song's toolbar does (as in the songbook); none, no toolbar.
 		private readonly SongsView.SongToolActions? songTools;
 
@@ -273,28 +276,48 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			// The songs as in the songbook, with its check boxes (shared with it); a click selects one and
-			// shows its toolbar under it, a double click opens it, a longclick moves them (see
-			// SetlistMoveList). The band's current song is highlighted in the current setlist.
+			// shows its toolbar under it, a double click opens it, holding one for 2 seconds moves and removes
+			// them (see SetlistMoveList). The band's current song is highlighted in the current setlist.
 			var current = isCurrent ? currentEntryId : null;
 			void StartMoving(SetlistEntry pressed, SetlistMoveList.HeldPointer? held)
 			{
 				// Every song is moved: the search ends.
 				search.Show(false);
-				var moving = new SetlistMoveList(entries, pressed.Id, current);
-				moving.Moved += order =>
+				// The songs can be moved, and swiped sideways out of the setlist; the changes are saved with the
+				// ✓, and Escape (or the list going away) cancels them (see SetlistMoveList.DoneButton).
+				var moving = new SetlistMoveList(entries, pressed.Id, current, removable: true);
+				IReadOnlyList<SetlistEntry>? order = null;
+				var removed = new List<SetlistEntry>();
+				moving.Moved += moved => order = moved;
+				moving.Removed += entry =>
 				{
-					entries = order;
-					SongsMoved?.Invoke(setlist, order);
+					removed.Add(entry);
+					order = order?.Where(other => other.Id != entry.Id).ToList();
 				};
 
 				var tools = actions.Children.ToList();
 				var flash = card() is { } border ? SetlistMoveList.FlashBorder(border) : null;
 				Button? done = null;
 				// Also when the page (or another setlist) takes the list's place first.
-				done = moving.DoneButton(() =>
+				done = moving.DoneButton(keep =>
 				{
+					if (keep)
+					{
+						foreach (var entry in removed)
+						{
+							SongRemoved?.Invoke(setlist, entry);
+						}
+
+						entries = order ?? entries.Where(entry => !removed.Contains(entry)).ToList();
+						if (order != null)
+						{
+							SongsMoved?.Invoke(setlist, order);
+						}
+					}
+
 					flash?.Dispose();
 					actions.Children.Remove(done!);
+					actions.Children.Remove(moving.CancelButton!);
 					tools.ForEach(tool => tool.IsVisible = true);
 					if (songs.Content == moving)
 					{
@@ -302,6 +325,7 @@ namespace Lyrious.UILib.Setlists
 					}
 				});
 				tools.ForEach(tool => tool.IsVisible = false);
+				actions.Children.Add(moving.CancelButton!);
 				actions.Children.Add(done);
 				// How to move them, in place of "Current setlist · 45 songs" (put back when the songs show again).
 				status.Text = moving.Hint;
@@ -346,7 +370,8 @@ namespace Lyrious.UILib.Setlists
 				entry =>
 				{
 					var row = SongsView.CheckableRow(entry.Song, SongsView.SongRow(entry.Song, null, entry.Id == current, SongsView.SongListExtraHeight), boxes, Dim, entry.Id);
-					SetlistMoveList.OnLongClick(row, held => StartMoving(entry, held));
+					// Held for 2 seconds: move and remove the songs (as in the right drawer).
+					SetlistMoveList.OnLongClick(row, held => StartMoving(entry, held), SetlistMoveList.HoldToChange);
 					return row;
 				},
 				entry => entry.Id == current,

@@ -494,6 +494,8 @@ namespace Lyrious.UILib.Setlists
 				// The lyrics (and their editor) use the whole width, under the drawer buttons; other pages keep clear of them.
 				page.Margin = e.NewValue is LyricScrollView ? new Thickness(0) : PageMargin;
 				playbackBar.IsVisible = isLyrics;
+				// No drawer buttons while the songs and setlists are fetched (the singer's splash): nothing to open yet.
+				topRow.IsVisible = e.NewValue is not SplashView;
 
 				// The member joined another group in another session while busy here: switch now.
 				if (pendingJoinedGroup != null && !IsBusy(e.NewValue) && e.NewValue is not ProgressBar)
@@ -1574,7 +1576,28 @@ namespace Lyrious.UILib.Setlists
 		// true keeps the changes (as its ✓), false shows the songs as they were (as its ✕).
 		private Action<bool>? endDrawerMove;
 		// Songs are being removed in the right drawer (by swiping them): a swipe there doesn't close the drawer.
-		private bool drawerRemoving;
+		private DrawerMode drawerMode;
+
+		/// <summary>What's being done to the right drawer's songs: nothing, moving them, removing them, or both (a 2-second hold on a song).</summary>
+		private enum DrawerMode
+		{
+			None,
+			Move,
+			Remove,
+			MoveAndRemove,
+		}
+
+		// Starts moving and removing the drawer's songs, from a hold on this song (with the finger or button still
+		// held, so the drag goes on; null for a right-click). Set up with the drawer (see SetlistDrawerContent).
+		private Action<SetlistEntry, SetlistMoveList.HeldPointer?>? startDrawerMoveAndRemove;
+
+		/// <summary>How long a song in the right drawer is held, without moving, to move and remove the songs.</summary>
+		private static TimeSpan DrawerHoldToChange => SetlistMoveList.HoldToChange;
+
+		// A press on the right drawer while its songs are moved (or the hold that started moving them, or a
+		// click on the tools' background), until it's let go: the drawer doesn't close meanwhile (see
+		// SetlistDrawerContent).
+		private bool pressWhileMoving;
 		// The tools' Move songs and Remove songs, highlighted while their mode shows (see ShowDrawerModeTool).
 		private Button? moveTool;
 		private Button? removeTool;
@@ -2109,25 +2132,27 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>The ways to add a song to a setlist, by name: for the "+" menu and the setlist's tools.</summary>
-		private IReadOnlyList<(string Header, Func<GroupSummary, SetlistSummary, Task> Add)> AddSongWays() =>
+		/// <param name="fromDrawer">From the right drawer's tools: after adding songs from the songbook, back to the page before with the drawer open.</param>
+		private IReadOnlyList<(string Header, Func<GroupSummary, SetlistSummary, Task> Add)> AddSongWays(bool fromDrawer = false) =>
 		[
 			(L.T("From the songbook…"), (group, setlist) => RunAsync(async () =>
 			{
 				var entries = await service.GetEntriesAsync(setlist.Id);
-				ShowAddSongs(group, setlist, await service.GetSongbookSongsAsync(group.Id), entries.Select(entry => entry.Song.Id).ToHashSet());
+				ShowAddSongs(group, setlist, await service.GetSongbookSongsAsync(group.Id), entries.Select(entry => entry.Song.Id).ToHashSet(), fromDrawer);
 			})),
 			(L.T("New empty song…"), (group, setlist) =>
 			{
-				ShowNewSongEditor(group, setlist);
+				ShowNewSongEditor(group, setlist, fromDrawer);
 				return Task.CompletedTask;
 			}),
-			(L.T("Import from file…"), ImportSongToSetlistAsync),
+			(L.T("Import from file…"), (group, setlist) => ImportSongToSetlistAsync(group, setlist, fromDrawer)),
 			(L.T("Find online…"), (group, setlist) => RunAsync(async () =>
-				ShowInternetSearch(group, await service.GetSongbookSongsAsync(group.Id), setlist))),
+				ShowInternetSearch(group, await service.GetSongbookSongsAsync(group.Id), setlist, fromDrawer))),
 		];
 
 		/// <summary>Fills in a new song (name, key, tempo, beat, lyrics); saving adds it to the songbook and the setlist.</summary>
-		private void ShowNewSongEditor(GroupSummary group, SetlistSummary setlist)
+		/// <param name="fromDrawer">From the right drawer's tools: saved or cancelled, back to the page before with the drawer open.</param>
+		private void ShowNewSongEditor(GroupSummary group, SetlistSummary setlist, bool fromDrawer = false)
 		{
 			var blank = new SongDetails(Guid.Empty, "", "", 120, "4/4", "");
 			var view = new LyricScrollView(blank, async filled =>
@@ -2136,8 +2161,29 @@ namespace Lyrious.UILib.Setlists
 				return await service.UpdateSongAsync(filled with { Id = created.Id });
 			}, startEditing: true) { EditorOnly = true };
 			ShowMidiProblems(view, group.Id);
-			view.EditCancelled += () => _ = RunAsync(() => ShowSetlistAsync(group, setlist));
-			view.SongSaved += song => _ = RunAsync(() => AddToSetlistAndShowAsync(group, setlist, song));
+			if (fromDrawer)
+			{
+				view.EditCancelled += () =>
+				{
+					GoBack();
+					ReopenSetlistDrawer();
+				};
+				// Closed with the page's ✕ (or Escape) instead: back with the drawer open too.
+				view.AddHandler(PageLayout.CloseRequestedEvent, (_, _) => Dispatcher.UIThread.Post(() => ReopenSetlistDrawer()));
+				view.SongSaved += song => _ = RunAsync(async () =>
+				{
+					await service.AddSongsAsync(setlist.Id, [song.Id]);
+					GoBack();
+					ReopenSetlistDrawer(showAdded: true);
+					_ = UpdatePlaybackNavigationAsync();
+				});
+			}
+			else
+			{
+				view.EditCancelled += () => _ = RunAsync(() => ShowSetlistAsync(group, setlist));
+				view.SongSaved += song => _ = RunAsync(() => AddToSetlistAndShowAsync(group, setlist, song));
+			}
+
 			page.Content = view;
 		}
 
@@ -2145,7 +2191,11 @@ namespace Lyrious.UILib.Setlists
 		/// Imports a song from a file into the songbook and the setlist. The file is picked before
 		/// the loading indicator can show, so cancelling the picker leaves the page as it was.
 		/// </summary>
-		private async Task ImportSongToSetlistAsync(GroupSummary group, SetlistSummary setlist)
+		/// <param name="fromDrawer">
+		/// From the right drawer's tools: the page stays, and the drawer opens again afterwards, also when no
+		/// file was picked (the song imported, if any, in sight at its end).
+		/// </param>
+		private async Task ImportSongToSetlistAsync(GroupSummary group, SetlistSummary setlist, bool fromDrawer = false)
 		{
 			ImportedSong? imported;
 			try
@@ -2158,14 +2208,29 @@ namespace Lyrious.UILib.Setlists
 				return;
 			}
 
-			if (imported != null)
+			if (imported == null)
 			{
-				await RunAsync(async () =>
+				if (fromDrawer)
 				{
-					var song = await service.CreateSongAsync(group.Id, imported.Name, imported.Lyrics, TimeSpan.Zero);
-					await AddToSetlistAndShowAsync(group, setlist, song);
-				});
+					ReopenSetlistDrawer();
+				}
+
+				return;
 			}
+
+			await RunAsync(async () =>
+			{
+				var song = await service.CreateSongAsync(group.Id, imported.Name, imported.Lyrics, TimeSpan.Zero);
+				if (fromDrawer)
+				{
+					await service.AddSongsAsync(setlist.Id, [song.Id]);
+					ReopenSetlistDrawer(showAdded: true);
+					_ = UpdatePlaybackNavigationAsync();
+					return;
+				}
+
+				await AddToSetlistAndShowAsync(group, setlist, song);
+			});
 		}
 
 		private async Task AddToSetlistAndShowAsync(GroupSummary group, SetlistSummary setlist, SongDetails song)
@@ -2356,7 +2421,7 @@ namespace Lyrious.UILib.Setlists
 			// The ✓ shows once there's something to keep: call the returned action at each change.
 			// The list goes in the drawer's own scrolling view in place of the songs (and they in place of it
 			// afterwards), so the scrolling stays as it is and nothing flickers.
-			Action EnterDrawerMode(Control list, string hint, string doneText, bool removing, Func<Task> save)
+			Action EnterDrawerMode(Control list, string hint, string doneText, DrawerMode mode, Func<Task> save)
 			{
 				var done = PageLayout.OkButton(doneText);
 				done.VerticalAlignment = VerticalAlignment.Center;
@@ -2374,7 +2439,7 @@ namespace Lyrious.UILib.Setlists
 					ended = true;
 					endDrawerMove = null;
 					replaceDrawerMode = null;
-					drawerRemoving = false;
+					drawerMode = DrawerMode.None;
 					FitSetlistDrawerContent();
 					titleRow.Children.Remove(done);
 					titleRow.MinHeight = 0;
@@ -2400,11 +2465,13 @@ namespace Lyrious.UILib.Setlists
 				}
 
 				done.Click += (_, _) => End(true);
+				// Escape cancels it (before the tools' ✕ or the drawer).
+				EscapeKey.OnEscape(list, () => End(false));
 				// Taken away some other way (the app left), it's as cancelled.
 				list.DetachedFromVisualTree += (_, _) => End(false);
 				endDrawerMove = keep => End(keep);
 				replaceDrawerMode = () => End(false, reload: false);
-				drawerRemoving = removing;
+				drawerMode = mode;
 				Grid.SetColumn(done, 1);
 				// The hint's line as high as with the tools beside the name, also before the ✓ shows.
 				titleRow.MinHeight = buttons.Bounds.Height;
@@ -2420,10 +2487,11 @@ namespace Lyrious.UILib.Setlists
 				return () => done.IsVisible = true;
 			}
 
-			// The same tool pressed again ends its mode, without keeping the changes. True when it did.
-			bool EndSameDrawerMode(bool removing)
+			// The same tool pressed again ends its mode, without keeping the changes. True when it did. (While
+			// moving and removing, either tool changes to its own mode instead.)
+			bool EndSameDrawerMode(DrawerMode mode)
 			{
-				if (endDrawerMove == null || drawerRemoving != removing)
+				if (endDrawerMove == null || drawerMode != mode)
 				{
 					return false;
 				}
@@ -2436,7 +2504,7 @@ namespace Lyrious.UILib.Setlists
 			// the new order is saved with the ✓ (see EnterDrawerMode). The tools stay, to switch or end it.
 			async Task StartMovingAsync()
 			{
-				if (EndSameDrawerMode(removing: false) || currentGroup is null || currentSetlist is not { } setlist)
+				if (EndSameDrawerMode(DrawerMode.Move) || currentGroup is null || currentSetlist is not { } setlist)
 				{
 					return;
 				}
@@ -2456,7 +2524,7 @@ namespace Lyrious.UILib.Setlists
 					order = moved;
 					changed?.Invoke();
 				};
-				changed = EnterDrawerMode(moving, moving.Hint, L.T("Done moving songs"), removing: false, async () =>
+				changed = EnterDrawerMode(moving, moving.Hint, L.T("Done moving songs"), DrawerMode.Move, async () =>
 				{
 					if (order != null)
 					{
@@ -2473,7 +2541,7 @@ namespace Lyrious.UILib.Setlists
 			// they're taken out of the setlist with the ✓ (see EnterDrawerMode).
 			async Task StartRemovingAsync()
 			{
-				if (EndSameDrawerMode(removing: true) || currentGroup is null || currentSetlist is not { } setlist)
+				if (EndSameDrawerMode(DrawerMode.Remove) || currentGroup is null || currentSetlist is not { } setlist)
 				{
 					return;
 				}
@@ -2490,7 +2558,7 @@ namespace Lyrious.UILib.Setlists
 					removed.Add(entry.Id);
 					changed?.Invoke();
 				};
-				changed = EnterDrawerMode(removing, removing.Hint, L.T("Done removing songs"), removing: true, async () =>
+				changed = EnterDrawerMode(removing, removing.Hint, L.T("Done removing songs"), DrawerMode.Remove, async () =>
 				{
 					foreach (var entryId in removed)
 					{
@@ -2505,11 +2573,67 @@ namespace Lyrious.UILib.Setlists
 				});
 			}
 
+			// Moving and removing the songs together, from a 2-second hold on a song in the drawer (see SongRow):
+			// a song dragged up or down moves, one swiped sideways turns red and leaves the list. Saved with
+			// the ✓ (see EnterDrawerMode), removed songs first, then the new order. The drag goes on from the
+			// hold while it's still held.
+			async Task StartMovingAndRemovingAsync(SetlistEntry pressed, SetlistMoveList.HeldPointer? held)
+			{
+				if (endDrawerMove != null || currentGroup is null || currentSetlist is not { } setlist)
+				{
+					return;
+				}
+
+				ShowSearch(false);
+				var entries = await EntriesAsync(setlist);
+				++drawerLoad;
+				var face = (Func<SetlistEntry, Control, Button>)((entry, icon) => RoundedHighlight(DrawerSongButton(entry, icon, DrawerTrashIcon())));
+				var changing = new SetlistMoveList(entries, null, currentEntryId, face, DrawerSongSpacing, scrolls: false, removable: true);
+				IReadOnlyList<SetlistEntry>? order = null;
+				var removed = new List<Guid>();
+				Action? changed = null;
+				changing.Moved += moved =>
+				{
+					order = moved;
+					changed?.Invoke();
+				};
+				changing.Removed += entry =>
+				{
+					removed.Add(entry.Id);
+					order = order?.Where(other => other.Id != entry.Id).ToList();
+					changed?.Invoke();
+				};
+				// The press that started it is let go on the new list: the drawer stays open (see below).
+				pressWhileMoving = held != null;
+				changed = EnterDrawerMode(changing, changing.Hint, L.T("Done changing songs"), DrawerMode.MoveAndRemove, async () =>
+				{
+					foreach (var entryId in removed)
+					{
+						await service.RemoveEntryAsync(entryId);
+					}
+
+					if (order != null)
+					{
+						await service.MoveSongsAsync(setlist.Id, order.Select(entry => entry.Id).ToList());
+					}
+
+					if (setlist.Id == currentSetlist?.Id && (removed.Count > 0 || order != null))
+					{
+						await UpdatePlaybackNavigationAsync();
+					}
+				});
+				if (held != null)
+				{
+					changing.ContinueDrag(held, pressed.Id);
+				}
+			}
+
+			startDrawerMoveAndRemove = (pressed, held) => _ = RunAsync(() => StartMovingAndRemovingAsync(pressed, held));
+
 			// While moving the songs, a song let go doesn't close the drawer: the list puts it in its new
 			// place at once, taking the row that was held out of the drawer, so the drawer would take
 			// the release for one beside it. A press on the drawer is seen here first (tunnelling); until
 			// it's let go (and the drawer has seen that), the drawer doesn't close.
-			var pressWhileMoving = false;
 			AddHandler(PointerPressedEvent, (_, e) => pressWhileMoving = endDrawerMove != null && OnPane(e, setlistDrawer),
 				Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
 			AddHandler(PointerReleasedEvent, (_, _) =>
@@ -2536,6 +2660,28 @@ namespace Lyrious.UILib.Setlists
 
 			setlistToolbox.Child = SetlistToolboxContent(() => _ = RunAsync(StartMovingAsync), () => _ = RunAsync(StartRemovingAsync));
 			setlistToolbox.Bind(Border.BackgroundProperty, setlistToolbox.GetResourceObservable(LyriousTheme.DrawerBrush));
+			// A click on the tools' background (not on a tool) closes only the tools: the drawer stays open
+			// (as while moving songs, see pressWhileMoving). A press that moves (a swipe) isn't a click.
+			Point? toolsBackgroundPress = null;
+			setlistToolbox.AddHandler(PointerPressedEvent, (_, e) =>
+			{
+				var onTool = e.Source is Visual source && source.FindAncestorOfType<Button>(includeSelf: true) != null;
+				toolsBackgroundPress = onTool ? null : e.GetPosition(setlistToolbox);
+				if (toolsBackgroundPress != null)
+				{
+					pressWhileMoving = true;
+				}
+			}, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+			setlistToolbox.AddHandler(PointerReleasedEvent, (_, e) =>
+			{
+				if (toolsBackgroundPress is { } start && Math.Abs(e.GetPosition(setlistToolbox).X - start.X) < SwipeLockDistance && Math.Abs(e.GetPosition(setlistToolbox).Y - start.Y) < SwipeLockDistance)
+				{
+					e.Handled = true;
+					ShowSetlistToolbox(false);
+				}
+
+				toolsBackgroundPress = null;
+			}, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
 			setlistToolbox.BoxShadow = SlideShadow;
 			setlistToolbox.RenderTransform = setlistToolboxShift;
 			setlistToolboxShift.Transitions =
@@ -2611,7 +2757,7 @@ namespace Lyrious.UILib.Setlists
 			removeTool = Tool(AppIcons.Trash, L.T("Remove songs"), startRemoving);
 			var tools = new StackPanel { Spacing = 4, Children = { close, choose, moveTool, removeTool } };
 			var icons = new[] { AppIcons.Songbook, AddIcon, ImportIcon, AppIcons.FindOnline };
-			var ways = AddSongWays();
+			var ways = AddSongWays(fromDrawer: true);
 			for (var i = 0; i < ways.Count; i++)
 			{
 				var (header, add) = ways[i];
@@ -2633,7 +2779,8 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Highlights the tool whose mode shows in the right drawer (Move songs or Remove songs), and only it.</summary>
 		private void ShowDrawerModeTool()
 		{
-			foreach (var (tool, on) in new[] { (moveTool, endDrawerMove != null && !drawerRemoving), (removeTool, endDrawerMove != null && drawerRemoving) })
+			var both = drawerMode == DrawerMode.MoveAndRemove;
+			foreach (var (tool, on) in new[] { (moveTool, drawerMode == DrawerMode.Move || both), (removeTool, drawerMode == DrawerMode.Remove || both) })
 			{
 				if (on)
 				{
@@ -2773,7 +2920,13 @@ namespace Lyrious.UILib.Setlists
 
 				ShowDrawerList(list);
 
-				if (centerSong)
+				if (drawerShowsEnd)
+				{
+					// Songs just added, at the end: in sight (once the list is laid out).
+					drawerShowsEnd = false;
+					Dispatcher.UIThread.Post(() => (setlistDrawerBody.Content as ScrollViewer)?.ScrollToEnd(), DispatcherPriority.Background);
+				}
+				else if (centerSong)
 				{
 					CenterDrawerSong();
 				}
@@ -2943,6 +3096,8 @@ namespace Lyrious.UILib.Setlists
 		private Button SongRow(GroupSummary group, SetlistSummary setlist, SetlistEntry entry)
 		{
 			var row = DrawerSongButton(entry);
+			// Held for 2 seconds without moving: the songs can be moved and removed (the drag goes on from there).
+			SetlistMoveList.OnLongClick(row, held => startDrawerMoveAndRemove?.Invoke(entry, held), DrawerHoldToChange);
 
 			row.Click += (_, _) =>
 			{
@@ -2974,12 +3129,32 @@ namespace Lyrious.UILib.Setlists
 		/// song. With an <paramref name="icon"/> (moving or removing songs) the icon is in front of it and
 		/// the button isn't pressable (the list handles the drag or swipe).
 		/// </summary>
-		private Button DrawerSongButton(SetlistEntry entry, Control? icon = null)
+		/// <param name="trailing">Another icon, at the right end (e.g. a trash can while songs can be removed too).</param>
+		private Button DrawerSongButton(SetlistEntry entry, Control? icon = null, Control? trailing = null)
 		{
-			var card = PageLayout.SongCard(entry.Song, 18, 13, 11);
+			// The card alone, or with the icons around it (a control can be in one place only).
+			Control content = PageLayout.SongCard(entry.Song, 18, 13, 11);
+			if (icon != null || trailing != null)
+			{
+				var withIcons = new DockPanel();
+				if (trailing != null)
+				{
+					DockPanel.SetDock(trailing, Dock.Right);
+					withIcons.Children.Add(trailing);
+				}
+
+				if (icon != null)
+				{
+					withIcons.Children.Add(icon);
+				}
+
+				withIcons.Children.Add(content);
+				content = withIcons;
+			}
+
 			var row = new Button
 			{
-				Content = icon == null ? card : new DockPanel { Children = { icon, card } },
+				Content = content,
 				HorizontalAlignment = HorizontalAlignment.Stretch,
 				HorizontalContentAlignment = HorizontalAlignment.Stretch,
 				Padding = new Thickness(10, 5),
@@ -2992,6 +3167,15 @@ namespace Lyrious.UILib.Setlists
 
 			return row;
 		}
+
+		/// <summary>A small trash can at the right of a song, while the drawer's songs can be removed (by swiping them).</summary>
+		private static Control DrawerTrashIcon() => new Border
+		{
+			Child = AppIcons.Create(AppIcons.Trash, 18),
+			Margin = new Thickness(10, -6, -4, -6),
+			Opacity = 0.7,
+			VerticalAlignment = VerticalAlignment.Center,
+		};
 
 		/// <summary>How long the right drawer stays after a song is chosen in it, and how long it then takes to slide away.</summary>
 		private static readonly TimeSpan DrawerStay = TimeSpan.FromSeconds(1);
@@ -3610,6 +3794,7 @@ namespace Lyrious.UILib.Setlists
 			// A song picked in a setlist opens it (and makes that setlist the current one).
 			view.SongSelected += (setlist, entry) => SelectSong(group, setlist, entry);
 			view.SongsMoved += (setlist, order) => MoveSongs(setlist, order);
+			view.SongRemoved += (setlist, entry) => RemoveSong(setlist, entry);
 			// "+" on the shown setlist: the ways to add a song (as in the right drawer's tools), for that setlist.
 			view.AddSongsRequested += (setlist, button) => AddSongsMenu(() => (group, setlist)).ShowAt(button);
 			// Made the current one: the page shows it so, and the drawer and the band follow.
@@ -3724,6 +3909,7 @@ namespace Lyrious.UILib.Setlists
 			var view = new SetlistView(setlist, entries, isCurrent ? currentEntryId : null, SongToolActions(group, () => ShowSetlistAsync(group, setlist)));
 			view.SongSelected += entry => SelectSong(group, setlist, entry);
 			view.SongsMoved += order => MoveSongs(setlist, order);
+			view.SongRemoved += entry => RemoveSong(setlist, entry);
 			view.AddSongsRequested += () => _ = RunAsync(async () =>
 				ShowAddSongs(group, setlist, await service.GetSongbookSongsAsync(group.Id), entries.Select(entry => entry.Song.Id).ToHashSet()));
 			view.SpotifyLinkDropped += (song, link) => _ = RunAsync(() => AddSongLinkAsync(song, link, async () =>
@@ -3772,6 +3958,21 @@ namespace Lyrious.UILib.Setlists
 			ShowNotice);
 
 		/// <summary>Saves the setlist's songs in their new order (moved on a setlist page); the right drawer follows when it shows that setlist.</summary>
+		/// <summary>Takes a song swiped out on a setlist page out of the setlist (the drawer and the next song follow).</summary>
+		private void RemoveSong(SetlistSummary setlist, SetlistEntry entry) => _ = RunAsync(async () =>
+		{
+			await service.RemoveEntryAsync(entry.Id);
+			if (setlist.Id == currentSetlist?.Id || setlist.Id == drawerSetlistId)
+			{
+				RefreshSetlistDrawer(reload: true);
+			}
+
+			if (setlist.Id == currentSetlist?.Id)
+			{
+				await UpdatePlaybackNavigationAsync();
+			}
+		});
+
 		private void MoveSongs(SetlistSummary setlist, IReadOnlyList<SetlistEntry> order) => _ = RunAsync(async () =>
 		{
 			await service.MoveSongsAsync(setlist.Id, order.Select(entry => entry.Id).ToList());
@@ -3797,15 +3998,48 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
+		/// <summary>Opens the right drawer again, showing the setlist's songs afresh (e.g. after Add songs, opened from its tools).</summary>
+		/// <param name="showAdded">Songs were just added (at the end): the list is scrolled to them.</param>
+		private void ReopenSetlistDrawer(bool showAdded = false)
+		{
+			if (showAdded)
+			{
+				drawerShowsEnd = true;
+				// Not the current song in the middle as it opens (see PaneOpened): the new songs at the end.
+				keepDrawerScroll = !setlistDrawer.IsPaneOpen;
+			}
+
+			setlistDrawer.IsPaneOpen = true;
+			RefreshSetlistDrawer(reload: true);
+		}
+
+		// The next time the right drawer's songs are shown, they're scrolled to the end, where songs just
+		// added are (see ReopenSetlistDrawer), instead of to the current song.
+		private bool drawerShowsEnd;
+
 		/// <summary>The songbook, to pick songs to add to the setlist; the setlist is shown again after adding.</summary>
-		private void ShowAddSongs(GroupSummary group, SetlistSummary setlist, IReadOnlyList<SongDetails> songbook, IReadOnlySet<Guid> songsInSetlist)
+		/// <param name="fromDrawer">Opened from the right drawer's tools: once the songs are added, back to the page before, with the drawer open showing them.</param>
+		private void ShowAddSongs(GroupSummary group, SetlistSummary setlist, IReadOnlyList<SongDetails> songbook, IReadOnlySet<Guid> songsInSetlist, bool fromDrawer = false)
 		{
 			var view = new AddSongsView(setlist, songbook, songsInSetlist);
 			view.SongsAdded += songs => _ = RunAsync(async () =>
 			{
 				await service.AddSongsAsync(setlist.Id, songs.Select(song => song.Id).ToArray());
+				if (fromDrawer)
+				{
+					GoBack();
+					ReopenSetlistDrawer(showAdded: true);
+					_ = UpdatePlaybackNavigationAsync();
+					return;
+				}
+
 				await ShowSetlistAsync(group, setlist);
 			});
+			// Closed without adding (its ✕ or Escape) when opened from the drawer: back with the drawer open too.
+			if (fromDrawer)
+			{
+				view.AddHandler(PageLayout.CloseRequestedEvent, (_, _) => Dispatcher.UIThread.Post(() => ReopenSetlistDrawer()));
+			}
 			view.InternetSearchRequested += () => ShowInternetSearch(group, songbook, setlist);
 			page.Content = view;
 		}
@@ -4118,7 +4352,11 @@ namespace Lyrious.UILib.Setlists
 		/// When searching from a setlist's "Add songs": the song found also goes at the end of this
 		/// setlist, which is shown afterwards. Otherwise the new song's lyrics are shown.
 		/// </param>
-		private void ShowInternetSearch(GroupSummary group, IReadOnlyList<SongDetails> songbook, SetlistSummary? addToSetlist = null)
+		/// <param name="fromDrawer">
+		/// Opened from the right drawer's tools: when a song has been added to the setlist, or the search is
+		/// closed without adding (its ✕ or Escape), back to the page before with the drawer open.
+		/// </param>
+		private void ShowInternetSearch(GroupSummary group, IReadOnlyList<SongDetails> songbook, SetlistSummary? addToSetlist = null, bool fromDrawer = false)
 		{
 			var names = songbook.Select(song => song.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
 			var addText = addToSetlist == null ? L.T("Add to songbook") : L.T("Add to {0}", addToSetlist.Name);
@@ -4150,8 +4388,22 @@ namespace Lyrious.UILib.Setlists
 					return;
 				}
 
+				if (fromDrawer)
+				{
+					await service.AddSongsAsync(addToSetlist.Id, [song.Id]);
+					GoBack();
+					ReopenSetlistDrawer(showAdded: true);
+					_ = UpdatePlaybackNavigationAsync();
+					return;
+				}
+
 				await AddToSetlistAndShowAsync(group, addToSetlist, song);
 			});
+			if (fromDrawer)
+			{
+				view.AddHandler(PageLayout.CloseRequestedEvent, (_, _) => Dispatcher.UIThread.Post(() => ReopenSetlistDrawer()));
+			}
+
 			page.Content = view;
 		}
 
@@ -4576,7 +4828,7 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			// Removing songs: a swipe on the drawer takes a song out, it doesn't close the drawer or open its tools.
-			if (drawerRemoving && OnPane(e, setlistDrawer))
+			if (drawerMode is DrawerMode.Remove or DrawerMode.MoveAndRemove && OnPane(e, setlistDrawer))
 			{
 				return;
 			}

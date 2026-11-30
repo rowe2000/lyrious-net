@@ -587,6 +587,9 @@ namespace Lyrious.UILib.Setlists
 			var left = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, ClipToBounds = true };
 			if (MediaIcons(song) is { } media)
 			{
+				// Room around the icons for their lines, which reach a little past the icons' size: the line
+				// is clipped to its height (so long tags are cut off at its end), which would crop them.
+				media.Margin = new Avalonia.Thickness(1, 2);
 				left.Children.Add(media);
 			}
 
@@ -598,7 +601,9 @@ namespace Lyrious.UILib.Setlists
 				left.Children.Add(chips);
 			}
 
-			var second = new DockPanel { Margin = new Avalonia.Thickness(0, 2, 0, 0), Children = { info, left } };
+			// As high with media icons as without, so every row is the same height: the icons' room (see
+			// above) is taken from the gap under the name.
+			var second = new DockPanel { MinHeight = MediaLineHeight, Children = { info, left } };
 			var line = new StackPanel
 			{
 				VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
@@ -616,6 +621,9 @@ namespace Lyrious.UILib.Setlists
 			row.Children.Add(line);
 			return row;
 		}
+
+		/// <summary>The height of a song row's second line: the media icons (16) with room for their lines above and below.</summary>
+		private const double MediaLineHeight = 20;
 
 		/// <summary>
 		/// Small icons of the song's media links, one per kind (Spotify, YouTube, sound file, other

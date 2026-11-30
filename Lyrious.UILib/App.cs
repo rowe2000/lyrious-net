@@ -81,6 +81,14 @@ namespace Lyrious.UILib
 			RequestedThemeVariant = ThemeVariant.Dark;
 			Styles.Add(new FluentTheme());
 			LyriousTheme.AddTo(Resources);
+			// The app's font everywhere (see LyriousFonts): on the window (the browser's root on the web), and
+			// for the theme's controls that take their font from the theme rather than from around them.
+			var font = Avalonia.Media.FontFamily.Parse(LyriousFonts.AppFontFamily);
+			Resources["ContentControlThemeFontFamily"] = font;
+			Styles.Add(new Avalonia.Styling.Style(x => x.Is<Avalonia.Controls.TopLevel>())
+			{
+				Setters = { new Avalonia.Styling.Setter(Avalonia.Controls.Primitives.TemplatedControl.FontFamilyProperty, font) },
+			});
 		}
 
 		public override void OnFrameworkInitializationCompleted()

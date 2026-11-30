@@ -60,5 +60,6 @@ internal class Program
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
+            .WithLyriousFonts()
             .LogToTrace();
 }

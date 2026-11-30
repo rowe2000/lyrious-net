@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
@@ -23,7 +25,7 @@ namespace Lyrious.UILib.Setlists
 	/// of them together, in their order, to where it's dropped; the others show no move symbol. A ✓ in the setlist's
 	/// header (see <see cref="DoneButton"/>, in place of its other tools) ends it. Opened by a longclick
 	/// on a song in the setlist (see <see cref="OnLongClick"/>). Each move is saved at once; the song
-	/// moved last is outlined.
+	/// moved last is outlined. With removing too, a song swiped sideways leaves the list (see the constructor).
 	/// </summary>
 	public sealed class SetlistMoveList : UserControl
 	{
@@ -65,14 +67,33 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Raised with the setlist's songs in their new order after each move.</summary>
 		public event Action<IReadOnlyList<SetlistEntry>>? Moved;
 
+		/// <summary>With removing too (see the constructor): raised with each song swiped out of the list, once it has slid away.</summary>
+		public event Action<SetlistEntry>? Removed;
+
+		// Whether a song can also be swiped sideways out of the list (see Row).
+		private readonly bool removable;
+		// How far a press moves before it counts as a drag, a swipe or a scroll; how much of a song's width
+		// it's swiped before it's taken out; how long it takes to slide away or back.
+		private const double LockDistance = 5;
+		private const double RemoveShare = 0.5;
+		private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(160);
+		// A clear red with white text for a song being swiped out, the same in both themes (as SetlistRemoveList's).
+		private static readonly IBrush Red = new SolidColorBrush(Color.Parse("#E81123"));
+
 		/// <param name="pressed">The song that was longclicked: outlined and in view to start with.</param>
 		/// <param name="currentEntryId">The band's current song, highlighted as in the setlist.</param>
 		/// <param name="face">A song as the list where it's moved shows it (e.g. the right drawer), with the move symbol in front of it; not pressable. Null: as the setlist page shows it.</param>
 		/// <param name="spacing">The room between the songs, with <paramref name="face"/>.</param>
 		/// <param name="scrolls">False: the list doesn't scroll itself, it's put in a scrolling view (e.g. the right drawer's, so changing to it keeps the scrolling).</param>
-		public SetlistMoveList(IReadOnlyList<SetlistEntry> entries, Guid? pressed, Guid? currentEntryId = null, Func<SetlistEntry, Control, Button>? face = null, double spacing = SongsView.SongListSpacing, bool scrolls = true)
+		/// <param name="removable">
+		/// Songs can also be removed: a press that goes sideways swipes the song (red) and, swiped on past half
+		/// its width, out of the list (see <see cref="Removed"/>); one that goes up or down drags it (with the
+		/// mouse; a finger drags by the move symbol and scrolls elsewhere, as without).
+		/// </param>
+		public SetlistMoveList(IReadOnlyList<SetlistEntry> entries, Guid? pressed, Guid? currentEntryId = null, Func<SetlistEntry, Control, Button>? face = null, double spacing = SongsView.SongListSpacing, bool scrolls = true, bool removable = false)
 		{
 			this.face = face;
+			this.removable = removable;
 			Spacing = face == null ? SongsView.SongListSpacing : spacing;
 			rows = new StackPanel { Spacing = Spacing };
 			order = entries.ToList();
@@ -83,7 +104,7 @@ namespace Lyrious.UILib.Setlists
 			var checkedCount = order.Count(entry => SongsView.IsEntryChecked(entry.Id));
 			Hint = checkedCount > 0
 				? L.Plural(checkedCount, "Drag the checked song where you want it.", "Drag all {0} checked songs together")
-				: L.T("Drag to move");
+				: removable ? L.T("Drag to move, swipe to remove") : L.T("Drag to move");
 
 			Content = scrolls ? new ScrollViewer { Content = rows, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled } : rows;
 			edgeScroll.Tick += (_, _) => ScrollAtEdge();
@@ -98,26 +119,37 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>
-		/// The ✓ that ends moving songs, for the setlist's header; Escape presses it too. When the list
-		/// goes away first (the page is left or closed), <paramref name="done"/> is done all the same, as
-		/// if it was pressed; it's done once either way.
+		/// "Cancel", for beside the ✓ (see <see cref="DoneButton"/>, which makes it): ends moving and removing
+		/// songs without keeping the changes, as Escape does (also without a keyboard, e.g. on a phone).
 		/// </summary>
-		public Button DoneButton(Action done)
+		public Button? CancelButton { get; private set; }
+
+		/// <summary>
+		/// The ✓ that ends moving (and removing) songs, keeping the changes, for the setlist's header:
+		/// <paramref name="end"/> with true. <see cref="CancelButton"/> or Escape cancels instead (false: the
+		/// songs as they were), and so does the list going away first (the page left or closed). It's ended
+		/// once either way.
+		/// </summary>
+		public Button DoneButton(Action<bool> end)
 		{
 			var finished = false;
-			void Finish()
+			void Finish(bool keep)
 			{
 				if (!finished)
 				{
 					finished = true;
-					done();
+					end(keep);
 				}
 			}
 
-			var button = EscapeKey.MarkAsClose(PageLayout.OkButton(L.T("Done moving songs")));
+			var button = PageLayout.OkButton(removable ? L.T("Done changing songs") : L.T("Done moving songs"));
 			button.VerticalAlignment = VerticalAlignment.Center;
-			button.Click += (_, _) => Finish();
-			DetachedFromVisualTree += (_, _) => Finish();
+			button.Click += (_, _) => Finish(true);
+			CancelButton = new Button { Content = L.T("Cancel"), VerticalAlignment = VerticalAlignment.Center };
+			ToolTip.SetTip(CancelButton, L.T("Put the songs back as they were (Escape)"));
+			CancelButton.Click += (_, _) => Finish(false);
+			EscapeKey.OnEscape(this, () => Finish(false));
+			DetachedFromVisualTree += (_, _) => Finish(false);
 			return button;
 		}
 
@@ -172,6 +204,9 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
+		/// <summary>How long a song is held, without moving, to move and remove the songs (the right drawer and the setlist pages).</summary>
+		public static readonly TimeSpan HoldToChange = TimeSpan.FromSeconds(2);
+
 		/// <summary>The finger (or mouse button) still held down after a longclick, and where it is in the window.</summary>
 		public sealed record HeldPointer(IPointer Pointer, Point InWindow);
 
@@ -183,7 +218,8 @@ namespace Lyrious.UILib.Setlists
 		/// the list): the button takes the whole row's presses, also where the content has nothing to
 		/// hit, and every release.
 		/// </summary>
-		public static void OnLongClick(Control control, Action<HeldPointer?> longClick)
+		/// <param name="duration">How long it's held; a second (a longclick) when not given.</param>
+		public static void OnLongClick(Control control, Action<HeldPointer?> longClick, TimeSpan? duration = null)
 		{
 			var hooked = false;
 			control.AttachedToVisualTree += (_, _) =>
@@ -191,14 +227,14 @@ namespace Lyrious.UILib.Setlists
 				if (!hooked)
 				{
 					hooked = true;
-					ListenForLongClick(control.FindAncestorOfType<Button>() ?? control, longClick);
+					ListenForLongClick(control.FindAncestorOfType<Button>() ?? control, longClick, duration ?? LongClickToggleButton.Duration);
 				}
 			};
 		}
 
-		private static void ListenForLongClick(Control control, Action<HeldPointer?> longClick)
+		private static void ListenForLongClick(Control control, Action<HeldPointer?> longClick, TimeSpan duration)
 		{
-			var timer = new DispatcherTimer { Interval = LongClickToggleButton.Duration };
+			var timer = new DispatcherTimer { Interval = duration };
 			Point start = default;
 			IPointer? pointer = null;
 			Point inWindow = default;
@@ -317,7 +353,9 @@ namespace Lyrious.UILib.Setlists
 			// The row as the setlist shows it: a list button (not pressable here; the drag is the card's).
 			var face = this.face?.Invoke(entry, grip) ?? new Button
 			{
-				Content = new DockPanel { Children = { grip, SongsView.SongRow(entry.Song, null, entry.Id == currentEntryId, SongsView.SongListExtraHeight) } },
+				Content = removable
+					? new DockPanel { Children = { TrashIcon(), grip, SongsView.SongRow(entry.Song, null, entry.Id == currentEntryId, SongsView.SongListExtraHeight) } }
+					: new DockPanel { Children = { grip, SongsView.SongRow(entry.Song, null, entry.Id == currentEntryId, SongsView.SongListExtraHeight) } },
 				HorizontalAlignment = HorizontalAlignment.Stretch,
 				HorizontalContentAlignment = HorizontalAlignment.Stretch,
 				Padding = SongsView.SongListRowPadding,
@@ -356,6 +394,11 @@ namespace Lyrious.UILib.Setlists
 				card.Bind(Border.BorderBrushProperty, card.GetResourceObservable(LyriousTheme.SelectionBrush));
 			}
 
+			if (removable)
+			{
+				Swipeable(card, face, entry, movable, grip);
+			}
+
 			card.PointerPressed += (_, e) =>
 			{
 				// A finger only by the grip, so it can scroll the list elsewhere; the mouse anywhere.
@@ -363,8 +406,9 @@ namespace Lyrious.UILib.Setlists
 				var byTouch = e.Pointer.Type == PointerType.Touch;
 				// The move symbol isn't hit itself (the row's face isn't), so it's found by where the finger is,
 				// with a little room around it for a finger.
-				var onGrip = e.GetPosition(grip) is var at && at.X >= -12 && at.X <= grip.Bounds.Width + 12 && at.Y >= -12 && at.Y <= grip.Bounds.Height + 12;
-				if (!movable || !point.Properties.IsLeftButtonPressed || (byTouch && !onGrip))
+				var onGrip = OnGrip(e, grip);
+				// With removing, a press elsewhere waits to see which way it goes (see Swipeable).
+				if (!movable || !point.Properties.IsLeftButtonPressed || (byTouch && !onGrip) || (removable && !onGrip))
 				{
 					return;
 				}
@@ -386,6 +430,166 @@ namespace Lyrious.UILib.Setlists
 			card.PointerReleased += (_, _) => EndDrag(card);
 			card.PointerCaptureLost += (_, _) => EndDrag(card);
 			return card;
+		}
+
+		/// <summary>A small trash can at the right end of a song, while songs can be removed too (by swiping them).</summary>
+		private static Control TrashIcon()
+		{
+			var trash = new Border
+			{
+				Child = AppIcons.Create(AppIcons.Trash, 18),
+				Margin = new Thickness(10, -6, -4, -6),
+				Opacity = 0.7,
+				VerticalAlignment = VerticalAlignment.Center,
+			};
+			DockPanel.SetDock(trash, Dock.Right);
+			return trash;
+		}
+
+		/// <summary>Whether the press is on the move symbol, with a little room around it for a finger (it isn't hit itself: the row's face isn't).</summary>
+		private static bool OnGrip(PointerEventArgs e, Control grip)
+			=> e.GetPosition(grip) is var at && at.X >= -12 && at.X <= grip.Bounds.Width + 12 && at.Y >= -12 && at.Y <= grip.Bounds.Height + 12;
+
+		/// <summary>
+		/// With removing: a press on the song (not on its move symbol) is a swipe or a drag by which way it
+		/// first goes. Sideways, the song turns red and follows the pointer; past half its width it slides away
+		/// and leaves the list (see <see cref="Removed"/>); let go before that, it slides back. Up or down, the
+		/// mouse drags it to move it (a finger scrolls the list instead).
+		/// </summary>
+		private void Swipeable(Border card, Button face, SetlistEntry entry, bool movable, Control grip)
+		{
+			var shift = new TranslateTransform();
+			var slide = new Transitions { new DoubleTransition { Property = TranslateTransform.XProperty, Duration = Slide, Easing = new CubicEaseOut() } };
+			// The card's own shift is the drag's (up and down); the swipe moves the face inside it.
+			face.RenderTransform = shift;
+			shift.Transitions = slide;
+			var current = face.Classes.Contains("accent");
+			IPointer? pointer = null;
+			Point start = default;
+			Point startInRows = default;
+			bool? sideways = null;
+			var removed = false;
+
+			void ShowRed(bool red)
+			{
+				if (red)
+				{
+					// The current song's highlight is drawn over the button's own background: off meanwhile.
+					face.Classes.Remove("accent");
+					face.Background = Red;
+					face.Foreground = Brushes.White;
+				}
+				else
+				{
+					face.ClearValue(BackgroundProperty);
+					face.ClearValue(ForegroundProperty);
+					if (current)
+					{
+						face.Classes.Add("accent");
+					}
+				}
+			}
+
+			void Back()
+			{
+				pointer = null;
+				sideways = null;
+				if (!removed)
+				{
+					shift.Transitions = slide;
+					shift.X = 0;
+					ShowRed(false);
+				}
+			}
+
+			card.PointerPressed += (_, e) =>
+			{
+				if (removed || dragged != null || OnGrip(e, grip) || !e.GetCurrentPoint(card).Properties.IsLeftButtonPressed)
+				{
+					return;
+				}
+
+				pointer = e.Pointer;
+				start = e.GetPosition(this);
+				startInRows = e.GetPosition(rows);
+				sideways = null;
+			};
+			card.PointerMoved += (_, e) =>
+			{
+				if (removed || e.Pointer != pointer || dragged != null)
+				{
+					return;
+				}
+
+				var delta = e.GetPosition(this) - start;
+				if (sideways == null)
+				{
+					if (Math.Abs(delta.X) < LockDistance && Math.Abs(delta.Y) < LockDistance)
+					{
+						return;
+					}
+
+					sideways = Math.Abs(delta.X) > Math.Abs(delta.Y);
+					if (sideways == true)
+					{
+						e.Pointer.Capture(card);
+						shift.Transitions = null;
+						ShowRed(true);
+					}
+					else
+					{
+						pointer = null;
+						// Up or down: the mouse moves the song (a finger scrolls).
+						if (movable && e.Pointer.Type != PointerType.Touch)
+						{
+							e.Handled = true;
+							e.Pointer.Capture(card);
+							StartDrag(card, startInRows.Y);
+							UpdatePointer(e.GetPosition(scrollView ?? (Visual)rows));
+							DragTo(e.GetPosition(rows).Y);
+						}
+
+						return;
+					}
+				}
+
+				e.Handled = true;
+				shift.X = delta.X;
+				if (Math.Abs(delta.X) >= card.Bounds.Width * RemoveShare)
+				{
+					// Swiped on far enough: it slides away the way it went, and out of the list.
+					removed = true;
+					pointer = null;
+					e.Pointer.Capture(null);
+					shift.Transitions = slide;
+					shift.X = Math.Sign(delta.X) * (card.Bounds.Width + 24);
+					DispatcherTimer.RunOnce(() =>
+					{
+						order.Remove(entry);
+						ShowRows();
+						Removed?.Invoke(entry);
+					}, Slide);
+				}
+			};
+			card.PointerReleased += (_, e) =>
+			{
+				if (e.Pointer == pointer)
+				{
+					if (sideways == true)
+					{
+						e.Handled = true;
+					}
+
+					Back();
+				}
+			};
+			card.PointerCaptureLost += (_, e) =>
+			{
+				if (e.Pointer == pointer && sideways == true)
+				{
+					Back();
+				}
+			};
 		}
 
 		private void StartDrag(Control row, double y)

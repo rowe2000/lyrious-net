@@ -1,14 +1,14 @@
 ﻿/* HTML styles for the splash screen */
 
 /*
- * The splash's colour: the singer's grey (icons/singer.svg), with the singer and the name in white
- * on it. When the app is ready (Avalonia adds .splash-close), the splash's background turns into the
+ * The splash's colour: the app's default highlight colour (ColorSettings.DefaultHighlight), with the
+ * singer and the name in white on it. When the app is ready (Avalonia adds .splash-close), the splash's background turns into the
  * app's own background in about a second while the singer and the name fade, and then it's gone,
  * so the app shows on the same background without a jump. The splash stays over the app meanwhile,
  * and lets clicks through to it.
  */
 :root {
-    --splash-color: #7f7f7f;
+    --splash-color: #A23BFF;
     /* The app's background (the Fluent theme's): white in light mode, black in dark mode. */
     --app-background: white;
 }
@@ -59,7 +59,7 @@ html, body {
     transition: opacity 1s ease;
 }
 
-/* The singer in white (the image is grey, the splash's colour). */
+/* The singer in white (the image is grey). */
 .avalonia-splash .splash-logo {
     width: min(220px, 45vw);
     height: auto;

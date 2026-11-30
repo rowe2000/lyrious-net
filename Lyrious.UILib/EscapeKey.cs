@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -40,6 +41,40 @@ namespace Lyrious.UILib
 			}
 
 			return button;
+		}
+
+		/// <summary>
+		/// While the control is on screen, Escape does <paramref name="action"/> instead of pressing a close
+		/// button, e.g. cancelling moving songs (before the tools' or the page's ✕). Seen first (tunnelling).
+		/// </summary>
+		public static void OnEscape(Control control, Action action)
+		{
+			TopLevel? top = null;
+			void OnKey(object? sender, KeyEventArgs e)
+			{
+				if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !e.Handled)
+				{
+					e.Handled = true;
+					action();
+				}
+			}
+
+			void Attach()
+			{
+				if (top == null && TopLevel.GetTopLevel(control) is { } found)
+				{
+					top = found;
+					top.AddHandler(InputElement.KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
+				}
+			}
+
+			control.AttachedToVisualTree += (_, _) => Attach();
+			control.DetachedFromVisualTree += (_, _) =>
+			{
+				top?.RemoveHandler(InputElement.KeyDownEvent, OnKey);
+				top = null;
+			};
+			Attach();
 		}
 
 		/// <summary>Called once at startup: listens on every window (and the browser's root) for Escape.</summary>

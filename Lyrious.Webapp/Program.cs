@@ -68,6 +68,7 @@ internal sealed partial class Program
 
         return BuildAvaloniaApp()
             .WithInterFont()
+            .WithLyriousFonts()
             .StartBrowserAppAsync("out");
     }
 
