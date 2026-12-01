@@ -18,11 +18,20 @@ namespace Lyrious.UILib.Setlists
 	/// colour only, so the text is drawn again over it, coloured, in the same place (in the text box's
 	/// own scrolling panel, wrapped the same way); the text box's own text is see-through, its caret and
 	/// selection as before. A click inside a tag selects what's in it (between the brackets), to type over.
+	/// While the keyboard composes text (e.g. the iPhone's, which takes words back to correct them, also
+	/// on backspace), that text isn't in the text box's text yet: the text box's own text shows then,
+	/// uncoloured, so nothing goes missing.
 	/// </summary>
 	public sealed partial class LyricsTextBox : TextBox
 	{
 		// The text drawn over the text box's own, coloured.
 		private readonly TextBlock colored = new() { IsHitTestVisible = false };
+
+		// The text box's own text, and the watch on what the keyboard is composing in it.
+		private TextPresenter? presenter;
+		private IDisposable? composingWatch;
+		// The text colour given to the text box's own text while the keyboard composes; null otherwise.
+		private IDisposable? composingColor;
 
 		// How much of the text colour a tag gets.
 		private const double TagOpacity = 0.45;
@@ -43,10 +52,19 @@ namespace Lyrious.UILib.Setlists
 		{
 			base.OnApplyTemplate(e);
 			(colored.Parent as Panel)?.Children.Remove(colored);
+			composingWatch?.Dispose();
+			composingWatch = null;
+			composingColor?.Dispose();
+			composingColor = null;
+			this.presenter = null;
 			if (e.NameScope.Find<TextPresenter>("PART_TextPresenter") is not { Parent: Panel panel } presenter)
 			{
 				return; // Another template: its text as any text box's.
 			}
+
+			this.presenter = presenter;
+			// Text being composed by the keyboard (not in Text yet): the presenter's own text shows meanwhile.
+			composingWatch = presenter.GetObservable(TextPresenter.PreeditTextProperty).Subscribe(new ResourceWatch(ShowComposing));
 
 			// In the presenter's panel, after it (over it): the same room, scrolled and clipped with it.
 			panel.Children.Insert(panel.Children.IndexOf(presenter) + 1, colored);
@@ -140,6 +158,32 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			colored.Inlines = inlines;
+		}
+
+		/// <summary>
+		/// While the keyboard composes text, the text box's own text (with what's composed, where it goes) shows
+		/// instead of the coloured copy, which has only the text already in it; after, the coloured copy again.
+		/// </summary>
+		private void ShowComposing()
+		{
+			if (presenter is not { } shown)
+			{
+				return;
+			}
+
+			var composing = !string.IsNullOrEmpty(shown.PreeditText);
+			colored.IsVisible = !composing;
+			// The colour given while composing goes first, so see-through is what's left after.
+			composingColor?.Dispose();
+			composingColor = null;
+			if (composing)
+			{
+				composingColor = shown.Bind(TextElement.ForegroundProperty, this.GetResourceObservable(LyriousTheme.ForegroundBrush));
+			}
+			else
+			{
+				shown.SetValue(TextElement.ForegroundProperty, Brushes.Transparent);
+			}
 		}
 
 		/// <summary>Calls back on each change of a resource (an observer of its value).</summary>
