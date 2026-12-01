@@ -25,6 +25,9 @@ public class LyriousContext : LocalContext<Member, Role>
 	public DbSet<Song> Songs { get; set; }
 	public DbSet<Songbook> Songbooks { get; set; }
 	public DbSet<SongSetting> SongSettings { get; set; }
+
+	/// <summary>The recordings of the bands' sessions, from the members' devices (see <see cref="SessionRecording"/>).</summary>
+	public DbSet<SessionRecording> SessionRecordings { get; set; }
 	public DbSet<ReleaseNote> ReleaseNotes { get; set; }
 
 	/// <summary>The members' logins, for site managers (see <see cref="LoginLog"/>).</summary>
@@ -63,6 +66,7 @@ public class LyriousContext : LocalContext<Member, Role>
 			AddColumnIfMissing(nameof(Setlists), nameof(Setlist.IsHidden), sqlite ? "INTEGER NOT NULL DEFAULT 0" : "bit NOT NULL DEFAULT 0");
 			AddColumnIfMissing(nameof(Members), nameof(Member.SessionsEndedAt), sqlite ? "TEXT NULL" : "datetime2 NULL");
 			CreateLoginLogsIfMissing(sqlite);
+			CreateSessionRecordingsIfMissing(sqlite);
 		}
 
 		return created;
@@ -99,6 +103,32 @@ public class LyriousContext : LocalContext<Member, Role>
 			  END
 			  """;
 		ExecuteSql(sql);
+	}
+
+	/// <summary>The recordings of the bands' sessions (added after the first databases were made).</summary>
+	private void CreateSessionRecordingsIfMissing(bool sqlite)
+	{
+		ExecuteSql(sqlite
+			? """
+			  CREATE TABLE IF NOT EXISTS "SessionRecordings" (
+			    "Id" TEXT NOT NULL CONSTRAINT "PK_SessionRecordings" PRIMARY KEY,
+			    "PlaylogId" TEXT NOT NULL, "MemberId" TEXT NOT NULL,
+			    "Sound" TEXT NOT NULL DEFAULT '', "StartedAt" TEXT NOT NULL, "DurationMilliSeconds" INTEGER NOT NULL DEFAULT 0,
+			    "CreatedAt" TEXT NOT NULL, "ChangedAt" TEXT NOT NULL,
+			    "Removed" INTEGER NOT NULL DEFAULT 0, "Checksum" INTEGER NOT NULL DEFAULT 0)
+			  """
+			: $"""
+			  IF OBJECT_ID('SessionRecordings') IS NULL
+			  BEGIN
+			    CREATE TABLE [SessionRecordings] (
+			      [Id] uniqueidentifier NOT NULL CONSTRAINT [PK_SessionRecordings] PRIMARY KEY,
+			      [PlaylogId] uniqueidentifier NOT NULL, [MemberId] uniqueidentifier NOT NULL,
+			      [Sound] {NVarChar(SessionRecording.MaxSoundLength)} NOT NULL DEFAULT '', [StartedAt] datetime2 NOT NULL, [DurationMilliSeconds] int NOT NULL DEFAULT 0,
+			      [CreatedAt] datetime2 NOT NULL, [ChangedAt] datetime2 NOT NULL,
+			      [Removed] bit NOT NULL DEFAULT 0, [Checksum] bigint NOT NULL DEFAULT 0);
+			    PRINT 'created'
+			  END
+			  """);
 	}
 
 	/// <summary>The app's release notes (added after the first databases were made).</summary>

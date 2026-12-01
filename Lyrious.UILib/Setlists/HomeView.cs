@@ -4723,12 +4723,24 @@ namespace Lyrious.UILib.Setlists
 				var started = view.IsAutoScrolling;
 				SendMidi(groupId, (expressions, commands) => Midi.Parse(started ? commands.Start : commands.Stop, expressions));
 
+				// A song of the band plays here, this member's own or followed with band sync: this device's
+				// recording is the session's (see PlayRecorder).
+				if (started && PlaybackSettings.RecordPlays)
+				{
+					Recorder.SongPlaying(groupId, view.SongId);
+				}
+
 				// Stopped (also by leaving the page): the time played goes into the playlog.
 				if (!view.IsAutoScrolling && timedPlay is { } timed && timed.View == view)
 				{
 					timedPlay = null;
 					_ = AddPlayTimeAsync(timed.Play, DateTime.Now - timed.Started);
 					_ = Recorder.StopAsync();
+				}
+				else if (!started)
+				{
+					// A followed song stopped: the recording is kept with the session as it is now.
+					_ = playRecorder?.SongStoppedAsync();
 				}
 
 				if (page.Content == view)

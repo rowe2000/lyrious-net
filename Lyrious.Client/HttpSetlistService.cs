@@ -1017,15 +1017,22 @@ public sealed class HttpSetlistService : ISetlistService
             .ToDictionary(member => member.Id, member => !string.IsNullOrWhiteSpace(member.Name) ? member.Name : member.UserName ?? "");
         var plays = Live(current, "play", ClientJsonContext.Default.PlayDto)
             .ToLookup(play => play.PlaylogId);
+        var recordings = Live(current, "sessionrecording", ClientJsonContext.Default.SessionRecordingDto)
+            .Where(recording => !string.IsNullOrEmpty(recording.Sound))
+            .ToLookup(recording => recording.PlaylogId);
 
-        // Newest first; each playlog's songs in the order they were played.
+        // Newest first; each session's songs in the order they were played. One session a day: playlogs of the
+        // same day (made by two devices before either had the other's, e.g. offline) are shown as one, under
+        // the first of them.
         return Live(current, "playlog", ClientJsonContext.Default.PlaylogDto)
             .Where(playlog => playlog.GroupId == groupId)
-            .OrderByDescending(playlog => playlog.CreatedAt)
-            .Select(playlog => new PlaylogSummary(
-                playlog.Id,
-                playlog.CreatedAt,
-                plays[playlog.Id]
+            .GroupBy(playlog => playlog.CreatedAt.Date)
+            .Select(day => (First: day.MinBy(playlog => playlog.CreatedAt)!, Ids: day.Select(playlog => playlog.Id).ToList()))
+            .OrderByDescending(day => day.First.CreatedAt)
+            .Select(day => new PlaylogSummary(
+                day.First.Id,
+                day.First.CreatedAt,
+                day.Ids.SelectMany(id => plays[id])
                     .OrderBy(play => play.CreatedAt)
                     .Select(play => new PlayEntry(
                         play.Id,
@@ -1039,6 +1046,16 @@ public sealed class HttpSetlistService : ISetlistService
                         members.GetValueOrDefault(play.ConductorId, ""),
                         play.SetlistId,
                         play.Recording))
+                    .ToArray(),
+                // Every member's and device's recording of the day's session, earliest first.
+                day.Ids.SelectMany(id => recordings[id])
+                    .OrderBy(recording => recording.StartedAt)
+                    .Select(recording => new SessionRecordingEntry(
+                        recording.Id,
+                        recording.Sound!,
+                        recording.StartedAt,
+                        TimeSpan.FromMilliseconds(recording.DurationMilliSeconds),
+                        members.GetValueOrDefault(recording.MemberId, "")))
                     .ToArray()))
             .ToArray();
     }
@@ -1056,21 +1073,28 @@ public sealed class HttpSetlistService : ISetlistService
 
         // Today's playlog for the band (a new one each day, as the API's own PlayAsync does).
         var now = DateTime.Now;
-        var playlog = Live(current, "playlog", ClientJsonContext.Default.PlaylogDto)
+        var today = Live(current, "playlog", ClientJsonContext.Default.PlaylogDto)
             .Where(log => log.GroupId == groupId && log.CreatedAt.Date == now.Date)
-            .MaxBy(log => log.CreatedAt);
+            .ToList();
+        var playlog = today.MaxBy(log => log.CreatedAt);
         if (playlog == null)
         {
             playlog = new PlaylogDto(Guid.NewGuid(), groupId, now, now, Removed: false);
             current.Create("playlog", Node(playlog, ClientJsonContext.Default.PlaylogDto));
         }
-        else if (Live(current, "play", ClientJsonContext.Default.PlayDto)
-                     .Where(play => play.PlaylogId == playlog.Id)
-                     .MaxBy(play => play.CreatedAt) is { } last
-                 && last.SongId == songId)
+        else
         {
-            // Playing on after a stop: still the same play of the song.
-            return last.Id;
+            // Playing on after a stop: still the same play of the song, when today's last play (in any of the
+            // day's playlogs, see GetPlaylogsAsync) is this member's of it; another member's stays theirs.
+            var todayIds = today.Select(log => log.Id).ToHashSet();
+            if (Live(current, "play", ClientJsonContext.Default.PlayDto)
+                    .Where(play => todayIds.Contains(play.PlaylogId))
+                    .MaxBy(play => play.CreatedAt) is { } last
+                && last.SongId == songId
+                && last.ConductorId == memberId)
+            {
+                return last.Id;
+            }
         }
 
         var newPlay = new PlayDto(Guid.NewGuid(), playlog.Id, songId, memberId, song.Key ?? "", song.Tempo, 0, now, now, Removed: false, SetlistId: setlistId);
@@ -1090,6 +1114,39 @@ public sealed class HttpSetlistService : ISetlistService
         var total = (long)play.DurationMilliSeconds + (long)time.TotalMilliseconds;
         current.Update("play", playId, new JsonObject { ["durationMilliSeconds"] = (int)Math.Min(total, int.MaxValue) });
         Queued(current);
+    }
+
+    public async Task<Guid?> KeepSessionRecordingAsync(Guid? recordingId, Guid groupId, string sound, DateTime startedAt, TimeSpan length, CancellationToken cancellationToken = default)
+    {
+        if (auth.MemberId is not { } memberId)
+        {
+            return null;
+        }
+
+        var current = await CacheAsync();
+        var milliseconds = (int)Math.Min(Math.Max(0, length.TotalMilliseconds), int.MaxValue);
+        if (recordingId is { } id && Find(current, "sessionrecording", id, ClientJsonContext.Default.SessionRecordingDto) != null)
+        {
+            current.Update("sessionrecording", id, new JsonObject { ["sound"] = sound, ["durationMilliSeconds"] = milliseconds });
+            Queued(current);
+            return id;
+        }
+
+        // The band's session of the day it started (as a play finds it, see AddPlayAsync): made if there's none yet.
+        var playlog = Live(current, "playlog", ClientJsonContext.Default.PlaylogDto)
+            .Where(log => log.GroupId == groupId && log.CreatedAt.Date == startedAt.Date)
+            .MinBy(log => log.CreatedAt);
+        if (playlog == null)
+        {
+            var now = DateTime.Now;
+            playlog = new PlaylogDto(Guid.NewGuid(), groupId, startedAt, now, Removed: false);
+            current.Create("playlog", Node(playlog, ClientJsonContext.Default.PlaylogDto));
+        }
+
+        var recording = new SessionRecordingDto(Guid.NewGuid(), playlog.Id, memberId, sound, startedAt, milliseconds, DateTime.Now, DateTime.Now, Removed: false);
+        current.Create("sessionrecording", Node(recording, ClientJsonContext.Default.SessionRecordingDto));
+        Queued(current);
+        return recording.Id;
     }
 
     public async Task SetPlayRecordingAsync(Guid playId, string recording, CancellationToken cancellationToken = default)

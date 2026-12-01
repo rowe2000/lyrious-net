@@ -13,11 +13,14 @@ namespace Lyrious.UILib.Setlists
 	/// Records the band's session, when this device records (a device setting, see
 	/// <see cref="PlaybackSettings.RecordPlays"/>): from logging in (or turning it on) until logging out
 	/// (or turning it off), the device's sound input in two channels (see <see cref="IAudioRecorder"/>),
-	/// in one OGG file (Opus). Each song played keeps where it is in that file (from play until it
-	/// stops) with the play in the band's playlog, so Sessions plays it from there. After a song the
-	/// file is kept in Sound files on this device, and sent to the server for the band's other devices
-	/// (see <see cref="SoundSync"/>). A file without any song played in it isn't kept. A new file is
-	/// begun for another band or day (another session), and before a file gets too big to be kept.
+	/// in one OGG file (Opus). The file is kept with the band's session (see
+	/// <see cref="ISetlistService.KeepSessionRecordingAsync"/>) with when it started, so every song played
+	/// in the session (by this member or another, on this device or another) is found in it by its time.
+	/// A song this member plays also keeps where it is in the file with its play. After a song (played
+	/// here or followed with band sync) the file is kept in Sound files on this device, and sent to the
+	/// server for the band's other devices (see <see cref="SoundSync"/>). A file without any song played
+	/// in it isn't kept. A new file is begun for another band or day (another session), and before a
+	/// file gets too big to be kept.
 	/// </summary>
 	public sealed class PlayRecorder(ISetlistService service, Action<string> notice)
 	{
@@ -46,6 +49,8 @@ namespace Lyrious.UILib.Setlists
 		private Session? session;
 		// The song being recorded now; null between songs.
 		private Take? take;
+		// A song followed (band sync) before the file was begun: its band and song, for the file once it is.
+		private (Guid GroupId, Guid SongId)? playedBeforeFile;
 
 		/// <summary>Whether this device can record (it has a sound input and keeps sound files).</summary>
 		public static bool IsSupported => App.AudioRecorder != null && App.SoundStore != null;
@@ -151,14 +156,64 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
+		/// <summary>
+		/// A song of the band plays here (also one followed with band sync, played by another member): the file
+		/// is the band's session's, and is kept (see <see cref="SongStoppedAsync"/>).
+		/// </summary>
+		public void SongPlaying(Guid groupId, Guid songId)
+		{
+			Begin();
+			Session? ended = null;
+			lock (gate)
+			{
+				if (!recording)
+				{
+					return;
+				}
+
+				if (session is not { } current)
+				{
+					playedBeforeFile = (groupId, songId);
+					return;
+				}
+
+				// Another band's song: a session of its own, in a file of its own.
+				if (current.GroupId is { } band && band != groupId)
+				{
+					ended = current;
+					session = NewSession();
+				}
+
+				session.Played(groupId, songId);
+			}
+
+			if (ended != null)
+			{
+				_ = FinishAsync(ended);
+			}
+		}
+
+		/// <summary>A song stops here that wasn't this member's own play (followed with band sync): the file is kept as it is now.</summary>
+		public async Task SongStoppedAsync()
+		{
+			Session? file;
+			lock (gate)
+			{
+				file = take == null ? session : null;
+			}
+
+			if (file?.SongId != null)
+			{
+				await KeepAsync(file, final: false);
+			}
+		}
+
 		/// <summary>The song stops (or is left): the play gets where it is in the file, and the file is kept.</summary>
 		public async Task StopAsync()
 		{
 			Take? stopped;
 			Session? file;
 			double start = 0, stop = 0;
-			byte[]? content = null;
-			var send = false;
 			lock (gate)
 			{
 				stopped = take;
@@ -171,39 +226,25 @@ namespace Lyrious.UILib.Setlists
 
 				start = file.Seconds(stopped.FirstSample);
 				stop = file.Seconds(stopped.LastSample ?? file.Samples);
-				if (stop - start >= Shortest.TotalSeconds)
-				{
-					lock (file)
-					{
-						content = file.Output.ToArray();
-						// A file that has ended (its last song with it) is sent now; one still recorded now and then.
-						send = file.Ended || DateTime.UtcNow - file.SentAt >= SendEvery;
-					}
-
-					if (send)
-					{
-						file.SentAt = DateTime.UtcNow;
-					}
-				}
 			}
 
-			if (content == null)
+			if (stop - start < Shortest.TotalSeconds)
+			{
+				return;
+			}
+
+			if (!await KeepAsync(file, final: false))
 			{
 				return;
 			}
 
 			try
 			{
-				await App.SoundStore!.SaveAsync(file.SoundId, new MemoryStream(content));
+				// Where the song is in this file, with its play too (as older versions of the app find it).
 				if (await stopped.Play is { } playId)
 				{
 					var sound = new SoundFile(file.SoundId, file.Name, start, stop);
 					await service.SetPlayRecordingAsync(playId, MediaLinks.SoundLink(sound, MaxRecordingLength));
-				}
-
-				if (send)
-				{
-					SoundSync.Upload(stopped.SongId, file.SoundId);
 				}
 
 				notice(L.T("Recorded {0}: it's in Sound files and the playlog", stopped.SongName));
@@ -211,6 +252,75 @@ namespace Lyrious.UILib.Setlists
 			catch (Exception ex)
 			{
 				notice(L.T("The recording couldn't be kept. {0}", ex.Message));
+			}
+		}
+
+		/// <summary>
+		/// Keeps the file as it is now on this device, with the band's session (where it started and how long
+		/// it is), and sends it to the server: at most every few minutes while it's recorded, always when it has
+		/// ended (<paramref name="final"/>: it's finished first). False (and why, as a notice) when it couldn't be kept.
+		/// </summary>
+		private async Task<bool> KeepAsync(Session file, bool final)
+		{
+			// One keeping of a file at a time: it's registered with the session once.
+			await file.Keeping.WaitAsync();
+			try
+			{
+				return await KeepNowAsync(file, final);
+			}
+			finally
+			{
+				file.Keeping.Release();
+			}
+		}
+
+		private async Task<bool> KeepNowAsync(Session file, bool final)
+		{
+			byte[] content;
+			bool send;
+			Guid groupId, songId;
+			TimeSpan length;
+			lock (file)
+			{
+				if (file.GroupId is not { } band || file.SongId is not { } song)
+				{
+					return false;
+				}
+
+				groupId = band;
+				songId = song;
+				if (final && !file.Finished)
+				{
+					file.Ogg.Finish();
+					file.Finished = true;
+				}
+
+				content = file.Output.ToArray();
+				length = TimeSpan.FromSeconds(file.Seconds(file.Samples));
+				// A file that has ended is sent now; one still recorded now and then.
+				send = final || file.Ended || DateTime.UtcNow - file.SentAt >= SendEvery;
+				if (send)
+				{
+					file.SentAt = DateTime.UtcNow;
+				}
+			}
+
+			try
+			{
+				await App.SoundStore!.SaveAsync(file.SoundId, new MemoryStream(content));
+				file.RecordingId = await service.KeepSessionRecordingAsync(file.RecordingId, groupId,
+					MediaLinks.SoundLink(new SoundFile(file.SoundId, file.Name), MaxRecordingLength), file.Started, length);
+				if (send)
+				{
+					SoundSync.Upload(songId, file.SoundId);
+				}
+
+				return true;
+			}
+			catch (Exception ex)
+			{
+				notice(L.T("The recording couldn't be kept. {0}", ex.Message));
+				return false;
 			}
 		}
 
@@ -269,13 +379,26 @@ namespace Lyrious.UILib.Setlists
 						return;
 					}
 
-					session = NewSession();
+					// It started with the first sound waiting, a little before now.
+					long waited = 0;
+					foreach (var early in waiting)
+					{
+						waited += early.Length;
+					}
+
+					session = NewSession(DateTime.Now - TimeSpan.FromSeconds((double)waited / 2 / sampleRate.Value));
 					if (take is { Session: null } first)
 					{
 						first.Session = session;
 						first.FirstSample = 0;
 						session.Played(first.GroupId!.Value, first.SongId);
 					}
+					else if (playedBeforeFile is { } played)
+					{
+						session.Played(played.GroupId, played.SongId);
+					}
+
+					playedBeforeFile = null;
 
 					foreach (var early in waiting)
 					{
@@ -309,41 +432,27 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
-		/// <summary>A new file for the session, from now (with the sound input's rate).</summary>
-		private Session NewSession()
+		/// <summary>A new file for the session, from now (or when its first sound was, <paramref name="startedAt"/>), with the sound input's rate.</summary>
+		private Session NewSession(DateTime? startedAt = null)
 		{
-			var started = DateTime.Now;
+			var started = startedAt ?? DateTime.Now;
 			var name = L.T("Session {0}", started.ToString("yyyy-MM-dd HH.mm", System.Globalization.CultureInfo.InvariantCulture)) + ".ogg";
 			return new Session(started, name, sampleRate ?? 48000);
 		}
 
 		/// <summary>Ends a file (no more sound goes into it): kept as it ends and sent to the server, if a song was played in it; otherwise let go.</summary>
-		private static async Task FinishAsync(Session ended)
+		private async Task FinishAsync(Session ended)
 		{
-			byte[] content;
-			Guid songId;
 			lock (ended)
 			{
 				ended.Ended = true;
-				if (ended.SongId is not { } played)
+				if (ended.SongId == null)
 				{
 					return;
 				}
-
-				songId = played;
-				ended.Ogg.Finish();
-				content = ended.Output.ToArray();
 			}
 
-			try
-			{
-				await App.SoundStore!.SaveAsync(ended.SoundId, new MemoryStream(content));
-				SoundSync.Upload(songId, ended.SoundId);
-			}
-			catch (Exception ex)
-			{
-				System.Diagnostics.Debug.WriteLine($"Couldn't keep the session's recording: {ex.Message}");
-			}
+			await KeepAsync(ended, final: true);
 		}
 
 		/// <summary>A song being recorded: the song, its play, and where it is in the session's file.</summary>
@@ -394,8 +503,12 @@ namespace Lyrious.UILib.Setlists
 			// The band, and a song of it (for sending the file to the band's folder on the server); null until a song is played.
 			public Guid? GroupId { get; private set; }
 			public Guid? SongId { get; private set; }
-			// Whether it has ended: no more sound goes into it.
+			// Whether it has ended: no more sound goes into it; and whether its end has been written.
 			public bool Ended { get; set; }
+			public bool Finished { get; set; }
+			// Its record with the band's session, once it's kept (see KeepSessionRecordingAsync), and one keeping at a time.
+			public Guid? RecordingId { get; set; }
+			public System.Threading.SemaphoreSlim Keeping { get; } = new(1, 1);
 			public DateTime SentAt { get; set; } = DateTime.MinValue;
 
 			public void Played(Guid groupId, Guid songId)

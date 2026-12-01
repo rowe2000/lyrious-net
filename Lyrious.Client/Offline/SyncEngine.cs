@@ -521,6 +521,7 @@ internal sealed class SyncEngine
     private static string Describe(string type) => type switch
     {
         "setlistitem" => "setlist entry",
+        "sessionrecording" => "session recording",
         "songbook" => "songbook",
         "membership" => "membership",
         "group" => "band",

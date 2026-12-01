@@ -106,6 +106,11 @@ internal sealed record PlayDto(
     System.Guid Id, System.Guid PlaylogId, System.Guid SongId, System.Guid ConductorId,
     string? KeyString, float Tempo, int DurationMilliSeconds, System.DateTime CreatedAt, System.DateTime ChangedAt, bool Removed, long Checksum = 0, System.Guid? SetlistId = null, string? Recording = null);
 
+/// <summary>A recording of a band's session by a member's device: its sound file, when it started, and how long it is.</summary>
+internal sealed record SessionRecordingDto(
+    System.Guid Id, System.Guid PlaylogId, System.Guid MemberId, string? Sound, System.DateTime StartedAt, int DurationMilliSeconds,
+    System.DateTime CreatedAt, System.DateTime ChangedAt, bool Removed, long Checksum = 0);
+
 /// <summary>A member's own settings for a song (their transpose and lyrics).</summary>
 internal sealed record SongSettingDto(
     System.Guid Id, System.Guid MemberId, System.Guid SongId, int Transpose, string? Lyrics,
@@ -160,5 +165,6 @@ internal sealed record MembershipDto(System.Guid Id, int RoleEnum, int Membershi
 [JsonSerializable(typeof(LrclibTrack[]))]
 [JsonSerializable(typeof(PlaylogDto))]
 [JsonSerializable(typeof(PlayDto))]
+[JsonSerializable(typeof(SessionRecordingDto))]
 [JsonSerializable(typeof(SongSettingDto))]
 internal sealed partial class ClientJsonContext : JsonSerializerContext;

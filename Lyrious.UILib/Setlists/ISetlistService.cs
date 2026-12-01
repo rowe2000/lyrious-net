@@ -305,6 +305,14 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Keeps the band's recording of the play with it: a sound file's media link (see <see cref="MediaLinks.SoundLink"/>).</summary>
 		Task SetPlayRecordingAsync(Guid playId, string recording, CancellationToken cancellationToken = default);
 
+		/// <summary>
+		/// Keeps this device's recording of the band's session with the session (the band's playlog of the day it
+		/// started, made if there's none yet), for the band's devices: its sound file's media link, when it started,
+		/// and how long it is now. With the id of one kept before, that one is brought up to date. Returns its id;
+		/// null when it can't be kept (not logged in).
+		/// </summary>
+		Task<Guid?> KeepSessionRecordingAsync(Guid? recordingId, Guid groupId, string sound, DateTime startedAt, TimeSpan length, CancellationToken cancellationToken = default);
+
 		/// <summary>Searches an online lyrics database by title and/or artist.</summary>
 		Task<IReadOnlyList<InternetSong>> SearchInternetAsync(string query, CancellationToken cancellationToken = default);
 
@@ -507,8 +515,22 @@ namespace Lyrious.UILib.Setlists
 	/// <summary>A song's chords or tab from Ultimate Guitar: title, artist, key (empty if none), capo (0 if none), and its text in Ultimate Guitar's format.</summary>
 	public sealed record UltimateGuitarTab(string Title, string Artist, string Key, int Capo, string Content);
 
-	/// <summary>A band's playlog: the songs played on one occasion (e.g. a gig or a rehearsal), in order.</summary>
-	public sealed record PlaylogSummary(Guid Id, DateTime CreatedAt, IReadOnlyList<PlayEntry> Plays);
+	/// <summary>
+	/// A band's playlog: the songs played on one occasion (e.g. a gig or a rehearsal), in order, and the
+	/// recordings the members' devices made of it (earliest first).
+	/// </summary>
+	public sealed record PlaylogSummary(Guid Id, DateTime CreatedAt, IReadOnlyList<PlayEntry> Plays, IReadOnlyList<SessionRecordingEntry>? Recordings = null)
+	{
+		/// <summary>The session's recordings, earliest first; none when no device recorded it.</summary>
+		public IReadOnlyList<SessionRecordingEntry> AllRecordings => Recordings ?? [];
+	}
+
+	/// <summary>
+	/// A recording of a session by a member's device: its sound file's media link, when it started (its first
+	/// sound), how long it is so far, and who recorded it. A song played in the session is in it at the
+	/// play's time minus <see cref="StartedAt"/>.
+	/// </summary>
+	public sealed record SessionRecordingEntry(Guid Id, string Sound, DateTime StartedAt, TimeSpan Duration, string Member);
 
 	/// <summary>
 	/// A song played: when, in which key and tempo, for how long (zero if unknown), who conducted it
@@ -599,6 +621,7 @@ namespace Lyrious.UILib.Setlists
 		public Task<Guid?> AddPlayAsync(Guid groupId, Guid songId, Guid? setlistId = null, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task AddPlayTimeAsync(Guid playId, TimeSpan time, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task SetPlayRecordingAsync(Guid playId, string recording, CancellationToken cancellationToken = default) => throw NotConnected();
+		public Task<Guid?> KeepSessionRecordingAsync(Guid? recordingId, Guid groupId, string sound, DateTime startedAt, TimeSpan length, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task<IReadOnlyList<InternetSong>> SearchInternetAsync(string query, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task<IReadOnlyList<UltimateGuitarSong>> SearchUltimateGuitarAsync(string query, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task<UltimateGuitarTab> GetUltimateGuitarTabAsync(Uri link, CancellationToken cancellationToken = default) => throw NotConnected();

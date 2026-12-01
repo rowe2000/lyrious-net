@@ -43,6 +43,7 @@ public static class DataExport
 		Of("song_settings", context.SongSettings.AsNoTracking().ToList()),
 		Of("sessions", context.Playlogs.AsNoTracking().ToList()),
 		Of("plays", context.Plays.AsNoTracking().ToList()),
+		Of("session_recordings", context.SessionRecordings.AsNoTracking().ToList()),
 		Of("release_notes", context.ReleaseNotes.AsNoTracking().ToList()),
 	];
 

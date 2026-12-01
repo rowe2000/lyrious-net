@@ -55,6 +55,7 @@ namespace Lyrious.UILib.Setlists
 			{
 				Toggle(song, on);
 				SongsView.DimCheckBoxes(boxes, selected.Count > 0);
+				checkAll?.Refresh();
 			}
 
 			// A double click on a song adds it (checked) and the other checked songs at once.
@@ -72,6 +73,16 @@ namespace Lyrious.UILib.Setlists
 			{
 				content.Children.Add(add);
 				AddSearch(content, songbook, rows);
+
+				// Check all, or uncheck all, of the songs listed (those the search and filters show), just above
+				// them as in the songbook. Only here: the songbook's own checks stay as they are.
+				checkAll = new SongsView.CheckAllTool(
+					() => boxes.Where((_, i) => rows[i].IsVisible),
+					() => SongsView.DimCheckBoxes(boxes, selected.Count > 0),
+					uncheckAll: () => { });
+				checkAll.Button.Margin = new Thickness(0, 0, 0, 4);
+				DockPanel.SetDock(checkAll.Button, Dock.Top);
+				content.Children.Add(checkAll.Button);
 			}
 
 			content.Children.Add(SongList(rows));
@@ -86,9 +97,12 @@ namespace Lyrious.UILib.Setlists
 		// The search box (none without songs in the songbook): what's typed in it goes along to Find online.
 		private TextBox? searchBox;
 
+		// Checks or unchecks all the songs listed; none without songs in the songbook.
+		private SongsView.CheckAllTool? checkAll;
+
 		/// <summary>
-		/// The songbook's search box and tag buttons (see <see cref="SongsView.TagFilter"/>, without the media
-		/// kinds) above the songs, hiding the rows of the songs that don't match; and a line saying so when none do.
+		/// The songbook's search box, tag buttons and media kinds (see <see cref="SongsView.TagFilter"/>) above
+		/// the songs, hiding the rows of the songs that don't match; and a line saying so when none do.
 		/// </summary>
 		private void AddSearch(DockPanel content, IReadOnlyList<SongDetails> songbook, Control[] rows)
 		{
@@ -105,6 +119,10 @@ namespace Lyrious.UILib.Setlists
 			var allTags = SongTags.AllOf(songbook);
 			var chosenTags = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
 			var withoutTags = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+			// The media kinds the songs have (after the tags, as in the songbook), and those chosen here.
+			var allMedia = songbook.SelectMany(song => SongsView.MediaOf(song).Select(link => link.Site)).Distinct().OrderBy(site => site).ToList();
+			var chosenMedia = new HashSet<MediaSite>();
+			var withoutMedia = new HashSet<MediaSite>();
 			var noMatch = new TextBlock { Opacity = 0.7, TextWrapping = TextWrapping.Wrap, IsVisible = false, Margin = new Thickness(0, 0, 0, 8) };
 			DockPanel.SetDock(noMatch, Dock.Top);
 
@@ -116,20 +134,25 @@ namespace Lyrious.UILib.Setlists
 				{
 					var song = songbook[i];
 					rows[i].IsVisible = (text.Length == 0 || SongsView.Matches(song, text))
-						&& chosenTags.All(tag => SongTags.Has(song, tag)) && !withoutTags.Any(tag => SongTags.Has(song, tag));
+						&& chosenTags.All(tag => SongTags.Has(song, tag)) && !withoutTags.Any(tag => SongTags.Has(song, tag))
+						&& SongsView.HasMedia(song, chosenMedia, withoutMedia);
 					any |= rows[i].IsVisible;
 				}
 
 				var filter = string.Join(", ", chosenTags.Concat(withoutTags.Select(tag => $"not {tag}")));
-				noMatch.Text = filter.Length == 0
+				noMatch.Text = filter.Length == 0 && text.Length == 0
+					? L.T("No songs have the chosen media.")
+					: filter.Length == 0
 					? L.T("No songs match \"{0}\".", text)
 					: text.Length == 0
 						? L.T("No songs fit these tags: {0}.", filter)
 						: L.T("No songs with the tags {0} match \"{1}\".", filter, text);
 				noMatch.IsVisible = !any;
+				// The check-all tool counts the songs listed now.
+				checkAll?.Refresh();
 			}
 
-			var tagFilter = SongsView.TagFilter(allTags, chosenTags, withoutTags, Filter, [], [], []);
+			var tagFilter = SongsView.TagFilter(allTags, chosenTags, withoutTags, Filter, allMedia, chosenMedia, withoutMedia);
 			search.TextChanged += (_, _) => Filter();
 			// Insert them after "Find online…" (the first), before the list (the last).
 			content.Children.Insert(1, search);

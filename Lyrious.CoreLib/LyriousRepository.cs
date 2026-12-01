@@ -586,6 +586,8 @@ public class LyriousRepository(LyriousContext context)
 			ReleaseNote => IsSiteManager,
 			SetlistItem item => IsMemberOf(GroupIdOf(item)) && IsMemberOf(SongGroupId(item.SongId)),
 			Play play => IsMemberOf(GroupIdOf(play)) && IsMemberOf(SongGroupId(play.SongId)),
+			// A session's recording: by a member of its band, for themselves (their own device's).
+			SessionRecording recording => IsMemberOf(GroupIdOf(recording)) && recording.MemberId == Me!.Id,
 			SongSetting setting => CanSeeSongSetting(setting) && IsInGroup(setting.MemberId, SongGroupId(setting.SongId)),
 			_ => IsMemberOf(GroupIdOf(entity))
 		};
@@ -607,6 +609,7 @@ public class LyriousRepository(LyriousContext context)
 			Song song => context.Songbooks.Where(o => o.Id == song.SongbookId).Select(o => o.GroupId).FirstOrDefault(),
 			SetlistItem item => context.Setlists.Where(o => o.Id == item.SetlistId).Select(o => (Guid?)o.GroupId).FirstOrDefault(),
 			Play play => context.Playlogs.Where(o => o.Id == play.PlaylogId).Select(o => (Guid?)o.GroupId).FirstOrDefault(),
+			SessionRecording recording => context.Playlogs.Where(o => o.Id == recording.PlaylogId).Select(o => (Guid?)o.GroupId).FirstOrDefault(),
 			SongSetting setting => SongGroupId(setting.SongId),
 			_ => null
 		};
