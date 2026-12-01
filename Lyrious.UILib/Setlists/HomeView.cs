@@ -498,14 +498,18 @@ namespace Lyrious.UILib.Setlists
 				// The play that went on during Find online stops when somewhere else than its lyrics is gone to.
 				if (playingAway is { } away)
 				{
-					if (!away.IsAutoScrolling || !away.KeepPlaying && ReferenceEquals(e.NewValue, away))
+					if (ReferenceEquals(e.NewValue, away))
 					{
-						playingAway = null;
+						// Back to its lyrics: done, unless the play is still held (the editor open, see KeepPlaying).
+						if (!away.KeepPlaying)
+						{
+							playingAway = null;
+						}
 					}
-					else if (e.NewValue is not InternetSongView && !ReferenceEquals(e.NewValue, away) && e.NewValue is not ProgressBar)
+					else if (e.NewValue is not InternetSongView && e.NewValue is not ProgressBar)
 					{
 						playingAway = null;
-						away.SetAutoScroll(false);
+						away.StopPlayingAway();
 					}
 				}
 
@@ -4449,7 +4453,8 @@ namespace Lyrious.UILib.Setlists
 		/// </summary>
 		private void KeepPlayingDuringFindOnline()
 		{
-			if (page.Content is LyricScrollView { IsAutoScrolling: true } lyrics)
+			// Playing, or only its sound file playing (e.g. from the song's editor, where the lyrics don't scroll).
+			if (page.Content is LyricScrollView lyrics && (lyrics.IsAutoScrolling || lyrics.IsSoundPlaying))
 			{
 				lyrics.KeepPlaying = true;
 				playingAway = lyrics;

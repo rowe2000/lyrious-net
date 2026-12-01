@@ -13,11 +13,44 @@
     <PackageReference Include="QRCoder" Version="1.8.1" />
   </ItemGroup>
 
-  <!-- The app's icons as SVG files (see AppIcons.Load), and the logo from the branding folder. -->
+  <!-- The app's icons as SVG files (see AppIcons.Load), and the logo from the branding folder: drawn and
+       kept as they are in Icons (and branding), and compacted with svgo into Icons\compact at each build
+       where one changed (see svgo.config.js). The compacted ones are built into the app. Both are kept in
+       git, so a computer without svgo (e.g. one making the installers) builds with the compacted ones as
+       they are. svgo is "svgo" on the PATH (npm install -g svgo), or set SvgoCommand to where it is. -->
+  <PropertyGroup>
+    <SvgoCommand Condition="'$(SvgoCommand)' == ''">svgo</SvgoCommand>
+  </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Icons\*.svg" LogicalName="Lyrious.UILib.Icons.%(Filename).svg" />
-    <EmbeddedResource Include="..\branding\lyrious-logo.svg" LogicalName="Lyrious.UILib.Icons.logo.svg" />
+    <SvgIcon Include="Icons\*.svg" />
+    <SvgLogo Include="..\branding\lyrious-logo.svg" />
+    <UpToDateCheckInput Include="@(SvgIcon);@(SvgLogo);svgo.config.js" />
   </ItemGroup>
+
+  <Target Name="CompactSvgs" BeforeTargets="BeforeBuild"
+          Inputs="@(SvgIcon);@(SvgLogo);svgo.config.js"
+          Outputs="@(SvgIcon->'Icons\compact\%(Filename).svg');Icons\compact\logo.svg">
+    <Exec Command="&quot;$(SvgoCommand)&quot; --version" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="SvgoFound" />
+    </Exec>
+    <Message Condition="'$(SvgoFound)' != '0'" Importance="high" Text="svgo isn't installed (npm install -g svgo): the icons in Icons\compact are built in as they are, without the latest changes to Icons." />
+    <MakeDir Condition="'$(SvgoFound)' == '0'" Directories="Icons\compact" />
+    <Exec Condition="'$(SvgoFound)' == '0'" Command="&quot;$(SvgoCommand)&quot; --config svgo.config.js --quiet --folder Icons --output Icons/compact" />
+    <Exec Condition="'$(SvgoFound)' == '0'" Command="&quot;$(SvgoCommand)&quot; --config svgo.config.js --quiet --input ../branding/lyrious-logo.svg --output Icons/compact/logo.svg" />
+  </Target>
+
+  <!-- After compacting (also when nothing needed it): the compacted icons go into the app, so a new icon is in
+       it at once; one whose drawing was removed from Icons goes from Icons\compact too. -->
+  <Target Name="EmbedCompactSvgs" AfterTargets="CompactSvgs" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <StaleCompactSvg Include="Icons\compact\*.svg" Exclude="@(SvgIcon->'Icons\compact\%(Filename).svg');Icons\compact\logo.svg" />
+    </ItemGroup>
+    <Delete Files="@(StaleCompactSvg)" />
+    <ItemGroup>
+      <CompactSvg Include="Icons\compact\*.svg" />
+      <EmbeddedResource Include="@(CompactSvg)" LogicalName="Lyrious.UILib.Icons.%(CompactSvg.Filename).svg" />
+    </ItemGroup>
+  </Target>
 
   <!-- The app's typeface, Barlow (SIL Open Font License, see Assets/Fonts/OFL.txt), built in so every
        platform shows the same font (see LyriousFonts). -->

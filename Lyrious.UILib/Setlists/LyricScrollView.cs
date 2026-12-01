@@ -349,6 +349,29 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
+		/// <summary>Whether one of the song's sound files plays in the app (e.g. from the editor's media button).</summary>
+		public bool IsSoundPlaying => SongSoundPlays;
+
+		/// <summary>
+		/// Ends what went on while the lyrics were left (see <see cref="KeepPlaying"/>): the play, and the
+		/// song's sound file started here; when somewhere else than these lyrics was gone to.
+		/// </summary>
+		public void StopPlayingAway()
+		{
+			if (heldPlay != null)
+			{
+				SetAutoScroll(false);
+			}
+
+			KeepPlaying = false;
+			if (VisualRoot == null && startedSound)
+			{
+				startedSound = false;
+				RememberSoundPosition();
+				App.SoundStore?.Stop();
+			}
+		}
+
 		/// <summary>The lyrics stop scrolling, but the play goes on (see <see cref="KeepPlaying"/>).</summary>
 		private void HoldPlay()
 		{
@@ -1155,6 +1178,11 @@ namespace Lyrious.UILib.Setlists
 			if (heldPlay != null)
 			{
 				Dispatcher.UIThread.Post(ResumeHeldPlay);
+			}
+			else
+			{
+				// Only the sound file played on (e.g. left from the editor): it's this page's again, as before.
+				KeepPlaying = false;
 			}
 		}
 
@@ -2121,8 +2149,9 @@ namespace Lyrious.UILib.Setlists
 			scrollTimer.Stop();
 			StopNudge();
 			// A sound started here stops with the song (going to the next one, say); where it was is
-			// remembered, for when this song is shown again before another one.
-			if (startedSound && heldPlay == null)
+			// remembered, for when this song is shown again before another one. Not when it plays on
+			// while the lyrics are left for a while (see KeepPlaying).
+			if (startedSound && heldPlay == null && !KeepPlaying)
 			{
 				startedSound = false;
 				RememberSoundPosition();
