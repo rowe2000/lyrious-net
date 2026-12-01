@@ -35,6 +35,12 @@ namespace Lyrious.UILib.Setlists
 		event Action<GroupSummary>? GroupChanged;
 
 		/// <summary>
+		/// Raised (on a background thread) with a song as it is now when another member changed it (e.g.
+		/// its lyrics), so lyrics shown here can show the change. Only while live updates are started.
+		/// </summary>
+		event Action<SongDetails>? SongChanged;
+
+		/// <summary>
 		/// Raised (on a background thread) with the band and true/false when another member of the
 		/// member's joined band starts or stops playing. Only while live updates are started.
 		/// </summary>
@@ -523,6 +529,7 @@ namespace Lyrious.UILib.Setlists
 		public event Action? StatusChanged { add { } remove { } }
 		public Task SyncNowAsync() => Task.CompletedTask;
 		public event Action<GroupSummary>? GroupChanged { add { } remove { } }
+		public event Action<SongDetails>? SongChanged { add { } remove { } }
 		public event Action<Guid>? JoinedGroupChanged { add { } remove { } }
 		public event Action<Guid, bool>? PlaybackChanged { add { } remove { } }
 		public event Action<Guid, double>? PlaybackPositionChanged { add { } remove { } }

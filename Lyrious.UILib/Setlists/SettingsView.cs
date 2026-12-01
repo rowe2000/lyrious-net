@@ -257,8 +257,8 @@ namespace Lyrious.UILib.Setlists
 				};
 				form.Children.Insert(recordingAt, recordingSection);
 				form.Children.Insert(recordingAt + 1, Scoped(SettingScope.Device, Setting(
-					L.T("Record when playing"),
-					L.T("Records the band from this device's sound input (two channels) while a song plays, from play until it stops. Each recording is kept in Sound files as an OGG file, named after the song and when it was played, with the play in the playlog, and on the server for the band's other devices. The first time, the device may ask to allow the microphone. On this device."),
+					L.T("Record sessions"),
+					L.T("Records the band from this device's sound input (two channels) from logging in until logging out, in one OGG file for the session, kept in Sound files and on the server for the band's other devices. Each song played points to its place in the recording (from play until it stops), so Sessions plays it from there. A recording without any song played in it isn't kept. The first time, the device may ask to allow the microphone. On this device."),
 					recordPlays)));
 				// (In a panel of its own: the filter above shows and hides the rows of the form itself.)
 				form.Children.Insert(recordingAt + 2, Scoped(SettingScope.Device, new Border { Child = recordingSettings }));
@@ -1561,14 +1561,25 @@ namespace Lyrious.UILib.Setlists
 	public static class PlaybackSettings
 	{
 		/// <summary>
-		/// Whether this device records the band while a song plays, kept with the play in Sound files
-		/// (see <see cref="PlayRecorder"/>). On this device only (its sound input); off unless turned on.
+		/// Whether this device records the band's sessions, from logging in until logging out, each song
+		/// played kept with its place in the recording (see <see cref="PlayRecorder"/>). On this device
+		/// only (its sound input); off unless turned on.
 		/// </summary>
 		public static bool RecordPlays
 		{
 			get => App.Settings.Get(SettingKeys.RecordPlays) == "true";
-			set => App.Settings.Set(SettingKeys.RecordPlays, value ? "true" : null);
+			set
+			{
+				if (value != RecordPlays)
+				{
+					App.Settings.Set(SettingKeys.RecordPlays, value ? "true" : null);
+					RecordPlaysChanged?.Invoke();
+				}
+			}
 		}
+
+		/// <summary>Raised when <see cref="RecordPlays"/> is turned on or off.</summary>
+		public static event Action? RecordPlaysChanged;
 
 		/// <summary>The bitrates offered for recordings (kbit/s): smaller files, or better sound.</summary>
 		public static readonly int[] RecordingBitrates = [64, 96, 128, 192, 256];

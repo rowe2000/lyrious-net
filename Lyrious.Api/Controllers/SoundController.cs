@@ -28,7 +28,8 @@ public partial class SoundController(LyriousRepository repo, SoundFolder folder)
 	/// <summary>
 	/// Keeps the request's body as the sound file under the id, for the band whose song it's for.
 	/// The song must be one the caller can see (a member of its band): a song made offline and not
-	/// sent yet isn't found, and the app tries again later. A file already kept isn't written again.
+	/// sent yet isn't found, and the app tries again later. A file already kept is only written again
+	/// when the new one is bigger: a session's recording, sent again as it grows.
 	/// </summary>
 	[HttpPut("{id}")]
 	[RequestSizeLimit(MaxSize + 1024 * 1024)]
@@ -47,11 +48,6 @@ public partial class SoundController(LyriousRepository repo, SoundFolder folder)
 		}
 
 		var path = folder.PathOf(groupId, id);
-		if (System.IO.File.Exists(path))
-		{
-			return Ok();
-		}
-
 		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 		// Written next to it first, so a failure halfway leaves no half a file under the id.
 		var partial = path + "." + Guid.NewGuid().ToString("N") + ".part";
@@ -63,6 +59,12 @@ public partial class SoundController(LyriousRepository repo, SoundFolder folder)
 				if (file.Length > MaxSize)
 				{
 					return StatusCode(StatusCodes.Status413PayloadTooLarge, "The file is too big.");
+				}
+
+				// The same or less than what's kept (sent again): the kept one stays.
+				if (System.IO.File.Exists(path) && new FileInfo(path).Length >= file.Length)
+				{
+					return Ok();
 				}
 			}
 

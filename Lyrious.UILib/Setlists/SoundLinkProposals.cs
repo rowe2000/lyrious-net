@@ -155,9 +155,75 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
-		/// <summary>The sound files among what's dragged.</summary>
+		/// <summary>The sound files among what's dragged (not those in folders: see <see cref="DroppedSoundsAsync"/>).</summary>
 		public static IReadOnlyList<IStorageFile> DroppedSounds(DragEventArgs e)
 			=> e.DataTransfer.TryGetFiles()?.OfType<IStorageFile>().Where(file => MediaLinks.IsSoundFile(file.Name)).ToList() ?? [];
+
+		/// <summary>Whether what's dragged has sound files, or folders that may have them (looked into when dropped).</summary>
+		public static bool HasDroppedSounds(DragEventArgs e)
+			=> e.DataTransfer.TryGetFiles()?.Any(item => item is IStorageFolder || item is IStorageFile file && MediaLinks.IsSoundFile(file.Name)) == true;
+
+		// The most sound files taken from dropped folders, so a whole music library dropped by mistake isn't read.
+		private const int MaxDroppedSounds = 500;
+
+		/// <summary>
+		/// The sound files dropped: those dropped themselves, and those in dropped folders and their
+		/// folders, by name within each folder. Empty when there are none.
+		/// </summary>
+		public static async Task<IReadOnlyList<IStorageFile>> DroppedSoundsAsync(DragEventArgs e)
+		{
+			var found = new List<IStorageFile>();
+			foreach (var item in e.DataTransfer.TryGetFiles() ?? [])
+			{
+				await AddSoundsAsync(item, found, depth: 0);
+			}
+
+			return found;
+		}
+
+		private static async Task AddSoundsAsync(IStorageItem item, List<IStorageFile> found, int depth)
+		{
+			if (found.Count >= MaxDroppedSounds)
+			{
+				return;
+			}
+
+			if (item is IStorageFile file)
+			{
+				if (MediaLinks.IsSoundFile(file.Name))
+				{
+					found.Add(file);
+				}
+
+				return;
+			}
+
+			// A few folders deep (an artist's folder with its albums' folders).
+			if (item is not IStorageFolder folder || depth > 4)
+			{
+				return;
+			}
+
+			var items = new List<IStorageItem>();
+			try
+			{
+				await foreach (var inside in folder.GetItemsAsync())
+				{
+					items.Add(inside);
+				}
+			}
+			catch (Exception ex)
+			{
+				// A folder that can't be read is left out.
+				System.Diagnostics.Debug.WriteLine($"Couldn't read the folder {folder.Name}: {ex.Message}");
+				return;
+			}
+
+			foreach (var inside in items.OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase))
+			{
+				await AddSoundsAsync(inside, found, depth + 1);
+			}
+		}
 
 		/// <summary>
 		/// Keeps each file on this device, adds it to its song's media links and sends it to the server for

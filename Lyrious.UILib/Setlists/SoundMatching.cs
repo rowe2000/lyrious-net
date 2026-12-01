@@ -99,7 +99,9 @@ namespace Lyrious.UILib.Setlists
 		private static string Normal(string? text)
 		{
 			var builder = new StringBuilder();
-			foreach (var c in (text ?? "").ToLowerInvariant())
+			// Composed first: the Mac names files with "a" and a separate accent mark for "ä", which
+			// would otherwise count as a letter and a space, and never be the song's "ä".
+			foreach (var c in (text ?? "").Normalize(NormalizationForm.FormC).ToLowerInvariant())
 			{
 				builder.Append(char.IsLetterOrDigit(c) ? c : ' ');
 			}

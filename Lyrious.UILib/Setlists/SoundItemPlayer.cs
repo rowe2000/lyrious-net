@@ -20,7 +20,8 @@ namespace Lyrious.UILib.Setlists
 	/// moves there. One sound plays at a time: starting another stops this one (forgetting where it was
 	/// paused), and the bar shows at the other item instead. A file that isn't on this device yet (only
 	/// on the server) shows a download button instead: pressed, it's downloaded and kept here, and then
-	/// it's a play button.
+	/// it's a play button. An item can be a part of a file (a song in a session's recording): it plays
+	/// from where the part starts to where it stops, and the bar shows only that part.
 	/// </summary>
 	internal sealed class SoundItemPlayer
 	{
@@ -37,12 +38,21 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Raised when it has been downloaded and kept on this device (see the download button).</summary>
 		public event Action? Downloaded;
 
-		// The sound paused, where, and how long it is: one at a time, as one plays at a time, and kept
-		// while the list is made anew (e.g. when a file reaches the server).
-		private static (string Id, TimeSpan At, TimeSpan? Duration)? paused;
+		// The sound paused (by its item's key, see key), where in the file, and how long the file is: one
+		// at a time, as one plays at a time, and kept while the list is made anew (e.g. when a file reaches the server).
+		private static (string Key, TimeSpan At, TimeSpan? Duration)? paused;
+
+		// The item that started the sound playing now (its file and key): several items can play parts
+		// of the same file, and only the one started shows as playing.
+		private static (string Id, string Key)? started;
 
 		private readonly ISoundStore sounds;
 		private readonly string id;
+		// The part of the file it plays (seconds from the file's start; no stop: to the file's end).
+		private readonly double start;
+		private readonly double? stop;
+		// The item among others playing the same file: the file and its part.
+		private readonly string key;
 		private readonly Func<Task<bool>> play;
 		private readonly string playTip;
 		private readonly Path icon;
@@ -78,11 +88,16 @@ namespace Lyrious.UILib.Setlists
 		/// Whether it isn't on this device, so it's downloaded first (with the download button); null: looked up
 		/// on this device when it's shown; false: it's here.
 		/// </param>
-		public SoundItemPlayer(ISoundStore sounds, string id, string playTip, Func<Task<bool>>? play = null, bool? needsDownload = false)
+		/// <param name="start">Where in the file it starts playing (seconds; a song in a session's recording).</param>
+		/// <param name="stop">Where in the file it stops playing (seconds); null: at the file's end.</param>
+		public SoundItemPlayer(ISoundStore sounds, string id, string playTip, Func<Task<bool>>? play = null, bool? needsDownload = false, double? start = null, double? stop = null)
 		{
 			this.needsDownload = needsDownload == true;
 			this.sounds = sounds;
 			this.id = id;
+			this.start = Math.Max(0, start ?? 0);
+			this.stop = stop is { } end && end > this.start ? end : null;
+			key = FormattableString.Invariant($"{id}#{this.start},{this.stop}");
 			this.playTip = playTip;
 			this.play = play ?? (() => sounds.PlayAsync(id));
 			Button = HomeView.IconButton(PlayIcon, playTip);
@@ -150,11 +165,18 @@ namespace Lyrious.UILib.Setlists
 			Button.Click += async (_, _) => await ToggleAsync();
 		}
 
-		/// <summary>Whether this sound is the one playing in the app.</summary>
-		private bool IsPlaying => sounds.Playing == id;
+		/// <summary>
+		/// Whether this sound is the one playing in the app (started by this item, when another item of the
+		/// same file could have started it).
+		/// </summary>
+		private bool IsPlaying => sounds.Playing == id && (started is not { } s || s.Id != id || s.Key == key);
 
-		/// <summary>Where this sound was paused (and how long it is); null when it isn't paused.</summary>
-		private (TimeSpan At, TimeSpan? Duration)? Paused => paused is { } p && p.Id == id ? (p.At, p.Duration) : null;
+		/// <summary>Where this sound was paused (and how long its file is); null when it isn't paused.</summary>
+		private (TimeSpan At, TimeSpan? Duration)? Paused => paused is { } p && p.Key == key ? (p.At, p.Duration) : null;
+
+		/// <summary>How long the part it plays is, in a file of the given length; null when that isn't known.</summary>
+		private TimeSpan? PartLength(TimeSpan? duration)
+			=> (stop is { } end ? TimeSpan.FromSeconds(end) : duration) is { } until && until.TotalSeconds > start ? until - TimeSpan.FromSeconds(start) : null;
 
 		/// <summary>Whether it's on this device: the download button when it isn't.</summary>
 		private async Task LookUpAsync()
@@ -232,7 +254,7 @@ namespace Lyrious.UILib.Setlists
 			if (IsPlaying)
 			{
 				// Kept before stopping: the stop shows the item as it is then.
-				paused = (id, sounds.Position ?? TimeSpan.Zero, sounds.Duration);
+				paused = (key, sounds.Position ?? TimeSpan.FromSeconds(start), sounds.Duration);
 				sounds.Stop();
 				return;
 			}
@@ -247,12 +269,14 @@ namespace Lyrious.UILib.Setlists
 				}
 				else
 				{
-					if (paused?.Id == id)
+					started = (id, key);
+					if (paused?.Key == key)
 					{
 						paused = null;
 					}
 
-					if (from is { } at && at > TimeSpan.Zero)
+					// From where it was paused, else where its part starts.
+					if ((from ?? TimeSpan.FromSeconds(start)) is { } at && at > TimeSpan.Zero)
 					{
 						sounds.Seek(at);
 					}
@@ -274,7 +298,7 @@ namespace Lyrious.UILib.Setlists
 		{
 			var playing = IsPlaying;
 			// Another started: this one's pause is forgotten.
-			if (sounds.Playing is { } other && other != id && paused?.Id == id)
+			if (sounds.Playing is { } other && (other != id || !playing) && paused?.Key == key)
 			{
 				paused = null;
 			}
@@ -312,10 +336,17 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			var (position, duration) = IsPlaying ? (sounds.Position, sounds.Duration) : Paused is { } p ? (p.At, p.Duration) : (null, null);
-			if (position is { } at && duration is { TotalSeconds: > 0 } length)
+			// At the end of its part (a song in a session's recording), it stops there.
+			if (IsPlaying && stop is { } end && position is { } now && now.TotalSeconds >= end)
+			{
+				sounds.Stop();
+				return;
+			}
+
+			if (position is { } at && PartLength(duration) is { TotalSeconds: > 0 } length)
 			{
 				Progress.IsIndeterminate = false;
-				Progress.Value = Math.Clamp(at.TotalSeconds / length.TotalSeconds, 0, 1);
+				Progress.Value = Math.Clamp((at.TotalSeconds - start) / length.TotalSeconds, 0, 1);
 			}
 			else
 			{
@@ -339,14 +370,14 @@ namespace Lyrious.UILib.Setlists
 		{
 			if (IsPlaying)
 			{
-				if (sounds.Duration is { } duration)
+				if (PartLength(sounds.Duration) is { } length)
 				{
-					sounds.Seek(duration * fraction);
+					sounds.Seek(TimeSpan.FromSeconds(start) + length * fraction);
 				}
 			}
-			else if (Paused is { Duration: { } length })
+			else if (Paused is { } p && PartLength(p.Duration) is { } length)
 			{
-				paused = (id, length * fraction, length);
+				paused = (key, TimeSpan.FromSeconds(start) + length * fraction, p.Duration);
 			}
 
 			ShowProgress();

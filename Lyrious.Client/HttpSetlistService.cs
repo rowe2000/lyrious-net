@@ -67,6 +67,8 @@ public sealed class HttpSetlistService : ISetlistService
 
     public event Action<GroupSummary>? GroupChanged;
 
+    public event Action<SongDetails>? SongChanged;
+
     public event Action<Guid>? JoinedGroupChanged;
 
     public event Action<Guid, bool>? PlaybackChanged;
@@ -632,6 +634,13 @@ public sealed class HttpSetlistService : ISetlistService
             foreach (var group in shown)
             {
                 GroupChanged?.Invoke(ToSummary(As(group, ClientJsonContext.Default.GroupDto)));
+            }
+        }
+        else if (type == "song")
+        {
+            foreach (var song in shown)
+            {
+                SongChanged?.Invoke(ToDetails(As(song, ClientJsonContext.Default.SongDto)));
             }
         }
         else if (type == "member")

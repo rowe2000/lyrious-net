@@ -297,8 +297,91 @@ namespace Lyrious.UILib.Setlists
 			Content = view;
 		}
 
-		/// <summary>Whether the lyrics are scrolling by themselves.</summary>
-		public bool IsAutoScrolling => scrollTimer.IsEnabled;
+		/// <summary>
+		/// Whether the song is playing: the lyrics scrolling by themselves, or the play going on while they
+		/// can't scroll (see <see cref="KeepPlaying"/>).
+		/// </summary>
+		public bool IsAutoScrolling => scrollTimer.IsEnabled || heldPlay != null;
+
+		/// <summary>
+		/// While playing, the play goes on when the lyrics are left for a while or the editor opens (e.g. to
+		/// find the song's lyrics online and save them): its clock, its sound file, the band's play. When the
+		/// lyrics show again, they go on from where the song is by then (by its time). Ends then, or when the
+		/// play is stopped.
+		/// </summary>
+		public bool KeepPlaying { get; set; }
+
+		// The play going on while the lyrics can't scroll (see KeepPlaying): where the song was then (seconds), and the clock since.
+		private (double Seconds, System.Diagnostics.Stopwatch Clock)? heldPlay;
+
+		// Where the song is (seconds) when the lyrics go on after a held play: put in place at the first step, once they're laid out.
+		private double? resumeAt;
+
+		// Where in the song (seconds) the clock of lyrics without time tags started: 0 when played from the start.
+		private double untimedStart;
+
+		/// <summary>
+		/// Shows the song as another member changed it (e.g. lyrics added while the band plays): playing, the
+		/// lyrics go on from where the song is (by its time), so they stay in step with the band. Not while
+		/// the editor is open (what's typed there stays), nor when nothing shown changed.
+		/// </summary>
+		public void ShowChangedSong(SongDetails changed)
+		{
+			if (changed.Id != song.Id || changed == song || IsEditing || heldPlay != null)
+			{
+				return;
+			}
+
+			var playing = scrollTimer.IsEnabled;
+			var seconds = SongSeconds;
+			song = changed;
+			ShowSongHeader();
+			ShowLyrics();
+			if (playing && seconds is { } at)
+			{
+				// The song's clock goes on as it was, whether the lyrics are timed now or not.
+				playbackStart = at - ScrollSeconds;
+				untimedStart = playbackStart;
+				scrollPosition = null;
+				timedPoints = null;
+				resumeAt = at;
+				UpdateOverscroll(true);
+			}
+		}
+
+		/// <summary>The lyrics stop scrolling, but the play goes on (see <see cref="KeepPlaying"/>).</summary>
+		private void HoldPlay()
+		{
+			heldPlay = (SongSeconds ?? 0, System.Diagnostics.Stopwatch.StartNew());
+			resumeAt = null;
+			StopNudge();
+			scrollTimer.Stop();
+			scrollClock.Reset();
+			ScrollClockRestarted();
+		}
+
+		/// <summary>The lyrics shown again after a held play: they scroll on from where the song is now (not a new play).</summary>
+		private void ResumeHeldPlay()
+		{
+			if (heldPlay is not { } held || IsEditing || scroller == null || VisualRoot == null)
+			{
+				return;
+			}
+
+			heldPlay = null;
+			KeepPlaying = false;
+			var seconds = held.Seconds + held.Clock.Elapsed.TotalSeconds;
+			UpdateOverscroll(true);
+			scrollPosition = null;
+			timedPoints = null;
+			playbackStart = seconds;
+			untimedStart = seconds;
+			resumeAt = seconds;
+			scrollClock.Restart();
+			ScrollClockRestarted();
+			scrollTimer.Start();
+			RequestScrollFrame();
+		}
 
 		/// <summary>Raised when scrolling by itself starts or stops. Reaching the end doesn't stop it.</summary>
 		public event Action? AutoScrollChanged;
@@ -1067,6 +1150,12 @@ namespace Lyrious.UILib.Setlists
 				sounds.PlayingChanged += OnSoundPlayingChanged;
 				songSoundPlayed = SongSoundPlays;
 			}
+
+			// Back to the lyrics while the play went on (see KeepPlaying): they go on from where the song is.
+			if (heldPlay != null)
+			{
+				Dispatcher.UIThread.Post(ResumeHeldPlay);
+			}
 		}
 
 		/// <summary>
@@ -1094,7 +1183,8 @@ namespace Lyrious.UILib.Setlists
 		/// </summary>
 		private double? SongSeconds => SongSoundSeconds
 			?? (scrollTimer.IsEnabled
-				? (IsTimed ? playbackStart : 0) + ScrollSeconds
+				? (IsTimed ? playbackStart : untimedStart) + ScrollSeconds
+				: heldPlay is { } held ? held.Seconds + held.Clock.Elapsed.TotalSeconds
 				: IsTimed ? PlayPosition : null);
 
 		public (int Bar, int Beat)? BarAndBeat
@@ -1200,6 +1290,27 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Starts or stops scrolling the lyrics by themselves (not while editing).</summary>
 		public void SetAutoScroll(bool on)
 		{
+			// The play held (see KeepPlaying): it's playing already; stopping ends it.
+			if (heldPlay != null)
+			{
+				if (!on)
+				{
+					heldPlay = null;
+					KeepPlaying = false;
+					// Away from the lyrics, the sound file started here stops with the play (as when leaving them).
+					if (VisualRoot == null && startedSound)
+					{
+						startedSound = false;
+						RememberSoundPosition();
+						App.SoundStore?.Stop();
+					}
+
+					AutoScrollChanged?.Invoke();
+				}
+
+				return;
+			}
+
 			if (on && scroller == null)
 			{
 				on = false;
@@ -1225,6 +1336,8 @@ namespace Lyrious.UILib.Setlists
 
 				scrollPosition = null;
 				timedPoints = null;
+				untimedStart = 0;
+				resumeAt = null;
 				// Timed: pick up the song's timeline where the lyrics are now (0:00 at the top).
 				playbackStart = IsTimed && scroller!.Offset.Y > StartOffset + 1 && Timeline() is { } points
 					? TimeAt(points, CenterAt(scroller.Offset.Y))
@@ -1346,6 +1459,21 @@ namespace Lyrious.UILib.Setlists
 			if (scroller.Extent.Height <= 0)
 			{
 				return; // Not laid out yet (just opened); the end isn't known.
+			}
+
+			// Going on after a held play (see KeepPlaying): the lyrics where the song is by now.
+			if (resumeAt is { } resume)
+			{
+				resumeAt = null;
+				if (!IsTimed || Timeline() == null)
+				{
+					// As far down as they'd have scrolled since the start, at their speed.
+					var place = Math.Clamp(StartOffset + ScrollSpeed * resume, 0, MaxOffset(scroller));
+					scroller.Offset = new Vector(scroller.Offset.X, OnScreenPixel(place));
+					scrollPosition = place;
+					shownScrollOffset = scroller.Offset.Y;
+					lastStepSeconds = ScrollSeconds;
+				}
 			}
 
 			// The song's sound file plays: the lyrics go where it is.
@@ -1983,11 +2111,18 @@ namespace Lyrious.UILib.Setlists
 			{
 				sounds.PlayingChanged -= OnSoundPlayingChanged;
 			}
+
+			// Left for a while (see KeepPlaying): the play goes on, its sound file too.
+			if (KeepPlaying && scrollTimer.IsEnabled)
+			{
+				HoldPlay();
+			}
+
 			scrollTimer.Stop();
 			StopNudge();
 			// A sound started here stops with the song (going to the next one, say); where it was is
 			// remembered, for when this song is shown again before another one.
-			if (startedSound)
+			if (startedSound && heldPlay == null)
 			{
 				startedSound = false;
 				RememberSoundPosition();
@@ -2221,6 +2356,8 @@ namespace Lyrious.UILib.Setlists
 			addDroppedLink = addLinkBesidePencil;
 			editHeader = null;
 			ShowTitle();
+			// The editor closed (saved or cancelled) while the play went on: the lyrics go on from where the song is.
+			ResumeHeldPlay();
 		}
 
 		/// <summary>
@@ -3473,9 +3610,11 @@ namespace Lyrious.UILib.Setlists
 		private Func<string, Task>? addDroppedLink;
 
 		/// <summary>Sound files or a link dragged over the view: they can be dropped (anywhere) to be added to the song's media links.</summary>
+		// One sound file dropped is the song's; several go on to be matched to the songbook's songs (see HomeView.LinkDroppedSounds).
 		private void OnMediaDraggedOver(object? sender, DragEventArgs e)
 		{
-			if ((addDroppedSound != null && DroppedSounds(e).Count > 0) || (addDroppedLink != null && DroppedLink(e) != null))
+			var sounds = DroppedSounds(e).Count;
+			if ((addDroppedSound != null && sounds == 1) || (addDroppedLink != null && sounds == 0 && DroppedLink(e) != null))
 			{
 				e.DragEffects = DragDropEffects.Copy;
 				e.Handled = true;
@@ -3484,8 +3623,14 @@ namespace Lyrious.UILib.Setlists
 
 		private async void OnMediaDropped(object? sender, DragEventArgs e)
 		{
-			var files = addDroppedSound != null ? DroppedSounds(e) : [];
-			var link = addDroppedLink != null && files.Count == 0 ? DroppedLink(e) : null;
+			var dropped = DroppedSounds(e);
+			if (dropped.Count > 1)
+			{
+				return;
+			}
+
+			var files = addDroppedSound != null ? dropped : [];
+			var link = addDroppedLink != null && dropped.Count == 0 ? DroppedLink(e) : null;
 			if (files.Count == 0 && link == null)
 			{
 				return;
@@ -3606,7 +3751,16 @@ namespace Lyrious.UILib.Setlists
 			// The line the song is at, and in whose lyrics, for the editor's caret (taken before the lyrics go).
 			var startLine = ReadingLine();
 			var startInMine = rowsAreMine;
-			SetAutoScroll(false);
+			// Playing on through the editor (see KeepPlaying); else editing stops the play.
+			if (KeepPlaying && scrollTimer.IsEnabled)
+			{
+				HoldPlay();
+			}
+			else if (heldPlay == null)
+			{
+				SetAutoScroll(false);
+			}
+
 			StopNudge();
 			scroller = null;
 			var name = new TextBox { Text = song.Name, MaxLength = MaxNameLength, PlaceholderText = L.T("Song name") };

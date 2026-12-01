@@ -49,7 +49,7 @@ namespace Lyrious.UILib.Setlists
 
 		// An arrow down onto a line: saving to the device.
 		private static string ExportIcon => AppIcons.Load("export");
-		private readonly TextBlock dropHint = new() { Opacity = 0.7, FontSize = 13, TextWrapping = TextWrapping.Wrap, Text = L.T("Drop sound files here, or add them with +, to link them to songs that have no media yet.") };
+		private readonly TextBlock dropHint = new() { Opacity = 0.7, FontSize = 13, TextWrapping = TextWrapping.Wrap, Text = L.T("Drop sound files or folders of them here, or add them with +, to link them to songs that have no media yet.") };
 
 		/// <param name="RecordingOf">The song it's the band's recording of (a play recorded, see PlayRecorder); null when it isn't one.</param>
 		/// <param name="OnServer">Not on this device: only on the server (added on another device), fetched when it's played.</param>
@@ -92,7 +92,7 @@ namespace Lyrious.UILib.Setlists
 			DragDrop.SetAllowDrop(this, true);
 			AddHandler(DragDrop.DragOverEvent, (_, e) =>
 			{
-				if (SoundLinkProposals.DroppedSounds(e).Count > 0)
+				if (SoundLinkProposals.HasDroppedSounds(e))
 				{
 					e.DragEffects = DragDropEffects.Copy;
 					e.Handled = true;
@@ -100,11 +100,14 @@ namespace Lyrious.UILib.Setlists
 			}, RoutingStrategies.Bubble, handledEventsToo: true);
 			AddHandler(DragDrop.DropEvent, async (_, e) =>
 			{
-				var files = SoundLinkProposals.DroppedSounds(e);
-				if (files.Count > 0)
+				if (SoundLinkProposals.HasDroppedSounds(e))
 				{
 					e.Handled = true;
-					await ProposeLinksAsync(files);
+					// Also those in dropped folders.
+					if (await SoundLinkProposals.DroppedSoundsAsync(e) is { Count: > 0 } files)
+					{
+						await ProposeLinksAsync(files);
+					}
 				}
 			}, RoutingStrategies.Bubble, handledEventsToo: true);
 		}

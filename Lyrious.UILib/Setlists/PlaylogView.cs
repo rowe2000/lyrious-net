@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Lyrious.UILib.Localization;
@@ -14,7 +18,8 @@ namespace Lyrious.UILib.Setlists
 	/// The band's sessions (playlogs): at the top the latest one with the songs played in it (time,
 	/// song, tempo, key, length and conductor's initials); below, all sessions, newest first, each by
 	/// its date, its number of songs and the setlists used. Tapping one there shows it at the top instead;
-	/// the one shown is highlighted.
+	/// the one shown is highlighted. A session recorded by a device can be exported (its OGG file), and so
+	/// can each song in it (its part of the recording, as an OGG file of its own).
 	/// </summary>
 	public sealed class PlaylogView : UserControl
 	{
@@ -25,6 +30,14 @@ namespace Lyrious.UILib.Setlists
 		// smaller text sits a little less deep below it).
 		private readonly TextBlock shownDate = new() { Opacity = 0.7, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) };
 		private readonly List<(PlaylogSummary Playlog, Button Row)> rows = [];
+		// Exports the shown session's recording; shown when it has one.
+		private readonly Button exportSession = HomeView.IconButton(ExportIcon, L.T("Export the session's recording…"));
+		// How an export went.
+		private readonly TextBlock notice = new() { Opacity = 0.7, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+		private PlaylogSummary? shownPlaylog;
+
+		// An arrow down onto a line: saving to the device.
+		private static string ExportIcon => AppIcons.Load("export");
 
 		/// <param name="setlistsUsed">The setlists used in each session (by its id), as far as is known.</param>
 		public PlaylogView(GroupSummary group, IReadOnlyList<PlaylogSummary> playlogs, IReadOnlyDictionary<Guid, IReadOnlyList<string>>? setlistsUsed = null)
@@ -61,12 +74,21 @@ namespace Lyrious.UILib.Setlists
 						Spacing = 8,
 						Children =
 						{
-							new WrapPanel { Orientation = Orientation.Horizontal, Children = { shownTitle, shownDate } },
+							new WrapPanel { Orientation = Orientation.Horizontal, Children = { shownTitle, shownDate, exportSession } },
+							notice,
 							shown,
 							Section(L.T("All sessions")),
 							list,
 						},
 					},
+				};
+				exportSession.VerticalAlignment = VerticalAlignment.Bottom;
+				exportSession.Click += (_, _) =>
+				{
+					if (shownPlaylog is { } session)
+					{
+						_ = ExportSessionAsync(session);
+					}
 				};
 				Show(playlogs[0]);
 			}
@@ -77,6 +99,9 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Shows the playlog's songs at the top, and highlights its row in the list.</summary>
 		private void Show(PlaylogSummary playlog)
 		{
+			shownPlaylog = playlog;
+			notice.IsVisible = false;
+			exportSession.IsVisible = Recordings(playlog).Count > 0;
 			shownTitle.Text = ReferenceEquals(playlog, playlogs[0]) ? L.T("Last session") : L.T("Session");
 			shownDate.Text = Date(playlog.CreatedAt);
 			shown.Children.Clear();
@@ -132,22 +157,31 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>One song played: the song, then tempo · key · length · conductor's initials.</summary>
-		private static Control PlayRow(PlayEntry play)
+		private Control PlayRow(PlayEntry play)
 		{
 			var content = PageLayout.RowContent(play.SongName, Details(play));
 			// As high as a row with the play button (its 18 px icon and 8 px around it), with or without one.
 			var row = new DockPanel { MinHeight = 34 };
-			// The band's recording of the play (when a device recorded it): played here, fetched from the
-			// server first when it isn't on this device, with how far it has played along the bottom.
+			// The band's recording of the play (when a device recorded it): its part of the session's
+			// recording, played here from where the song starts until it stops, fetched from the server first
+			// when it isn't on this device (or the copy here ends before the song), with how far it has played
+			// along the bottom.
 			SoundItemPlayer? player = null;
 			if (MediaLinks.SoundOf(play.Recording) is { } recording && App.SoundStore is { } sounds)
 			{
 				// (Not on this device: a download button first; the play still fetches it if it's gone meanwhile.)
 				player = new SoundItemPlayer(sounds, recording.Id, L.T("Play the band's recording of it"),
-					async () => await sounds.PlayAsync(recording.Id) || (await SoundSync.FetchAsync(recording.Id) && await sounds.PlayAsync(recording.Id)),
-					needsDownload: null);
+					async () => (await SoundSync.HasAsync(sounds, recording) || await SoundSync.FetchAsync(recording.Id)) && await sounds.PlayAsync(recording.Id),
+					needsDownload: null, start: recording.Start, stop: recording.Stop);
 				DockPanel.SetDock(player.Button, Dock.Right);
 				row.Children.Add(player.Button);
+
+				// Its part of the recording as a file of its own.
+				var export = HomeView.IconButton(ExportIcon, L.T("Export the song's recording…"));
+				export.VerticalAlignment = VerticalAlignment.Center;
+				export.Click += (_, _) => _ = ExportSongAsync(play, recording);
+				DockPanel.SetDock(export, Dock.Right);
+				row.Children.Add(export);
 			}
 
 			row.Children.Add(content);
@@ -159,6 +193,172 @@ namespace Lyrious.UILib.Setlists
 			ListKeys.SetIsItem(card, true);
 			card.Bind(Border.BackgroundProperty, card.GetResourceObservable(LyriousTheme.CardBrush));
 			return card;
+		}
+
+		/// <summary>The session's recordings (sound files), each once, in the order played; with where its last song stops.</summary>
+		private static List<SoundFile> Recordings(PlaylogSummary playlog)
+		{
+			var files = new List<SoundFile>();
+			foreach (var play in playlog.Plays)
+			{
+				if (MediaLinks.SoundOf(play.Recording) is not { } sound)
+				{
+					continue;
+				}
+
+				var at = files.FindIndex(file => file.Id == sound.Id);
+				if (at < 0)
+				{
+					files.Add(sound with { Start = null });
+				}
+				else if (sound.Stop is { } stop && files[at].Stop is { } before && stop > before)
+				{
+					files[at] = files[at] with { Stop = stop };
+				}
+			}
+
+			return files;
+		}
+
+		/// <summary>The sound file's content, fetched from the server first when it isn't on this device (or ends too soon); null when it can't be had.</summary>
+		private static async Task<Stream?> OpenRecordingAsync(ISoundStore sounds, SoundFile sound)
+		{
+			if (!await SoundSync.HasAsync(sounds, sound))
+			{
+				await SoundSync.FetchAsync(sound.Id);
+			}
+
+			return await sounds.OpenAsync(sound.Id);
+		}
+
+		/// <summary>Saves the session's recording where the user picks: its OGG file, or its files together in a zip file when it has several.</summary>
+		private async Task ExportSessionAsync(PlaylogSummary playlog)
+		{
+			var files = Recordings(playlog);
+			if (files.Count == 0 || App.SoundStore is not { } sounds)
+			{
+				return;
+			}
+
+			var single = files.Count == 1;
+			var suggested = single ? FileName(files[0].Name, ".ogg") : FileName(L.T("Session {0}", playlog.CreatedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ".zip");
+			await SaveAsync(suggested, async content =>
+			{
+				if (single)
+				{
+					await using var sound = await OpenRecordingAsync(sounds, files[0]) ?? throw new FileNotFoundException(L.T("The sound file isn't on this device or the server (yet)."));
+					await sound.CopyToAsync(content);
+					return;
+				}
+
+				using var zip = new ZipArchive(content, ZipArchiveMode.Create, leaveOpen: true);
+				var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				foreach (var file in files)
+				{
+					await using var sound = await OpenRecordingAsync(sounds, file) ?? throw new FileNotFoundException(L.T("The sound file isn't on this device or the server (yet)."));
+					var name = FileName(file.Name, ".ogg");
+					for (var n = 2; !names.Add(name); n++)
+					{
+						name = $"{Path.GetFileNameWithoutExtension(FileName(file.Name, ".ogg"))} ({n}).ogg";
+					}
+
+					// Sound files are compressed already: stored as they are.
+					await using var into = zip.CreateEntry(name, CompressionLevel.NoCompression).Open();
+					await sound.CopyToAsync(into);
+				}
+			});
+		}
+
+		/// <summary>Saves the song's part of the session's recording where the user picks, as an OGG file of its own (named after the song and when it was played).</summary>
+		private async Task ExportSongAsync(PlayEntry play, SoundFile recording)
+		{
+			if (App.SoundStore is not { } sounds)
+			{
+				return;
+			}
+
+			var name = FileName($"{play.SongName} {play.PlayedAt.ToString("yyyy-MM-dd HH.mm", CultureInfo.InvariantCulture)}", Path.GetExtension(recording.Id));
+			await SaveAsync(name, async content =>
+			{
+				await using var sound = await OpenRecordingAsync(sounds, recording) ?? throw new FileNotFoundException(L.T("The sound file isn't on this device or the server (yet)."));
+				if (recording.Start == null && recording.Stop == null || !recording.Id.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
+				{
+					// The whole file is the song's (a recording of the play alone).
+					await sound.CopyToAsync(content);
+					return;
+				}
+
+				// Read off the sound thread: a long session's file takes a moment.
+				var part = await Task.Run(() => OggOpusCut.Cut(sound, recording.Start ?? 0, recording.Stop, play.SongName));
+				await content.WriteAsync(part);
+			});
+		}
+
+		/// <summary>Asks where to save a file (suggesting the name), makes it, and writes it there; says how it went under the title.</summary>
+		private async Task SaveAsync(string suggested, Func<Stream, Task> make)
+		{
+			notice.IsVisible = false;
+			if (TopLevel.GetTopLevel(this)?.StorageProvider is not { CanSave: true } storage)
+			{
+				ShowNotice(L.T("Saving files isn't possible here."));
+				return;
+			}
+
+			var extension = Path.GetExtension(suggested);
+			var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+			{
+				Title = L.T("Export"),
+				SuggestedFileName = suggested,
+				DefaultExtension = extension.TrimStart('.'),
+				FileTypeChoices =
+				[
+					extension == ".zip"
+						? new FilePickerFileType(L.T("Zip file")) { Patterns = ["*.zip"] }
+						: new FilePickerFileType(L.T("Sound file")) { Patterns = ["*" + extension] },
+				],
+			});
+			if (file == null)
+			{
+				return;
+			}
+
+			ShowNotice(L.T("Exporting…"));
+			try
+			{
+				// Made here first, then written at once: the browser's files are only written to as a whole.
+				using var content = new MemoryStream();
+				await make(content);
+				await using (var output = await file.OpenWriteAsync())
+				{
+					content.Position = 0;
+					await content.CopyToAsync(output);
+				}
+
+				ShowNotice(L.T("Exported to {0}.", file.Name));
+			}
+			catch (Exception ex)
+			{
+				ShowNotice(L.T("Couldn't export. {0}", ex.Message));
+			}
+		}
+
+		private void ShowNotice(string text)
+		{
+			notice.Text = text;
+			notice.IsVisible = true;
+		}
+
+		/// <summary>A name to save a file under: without what a file name can't have, with the extension.</summary>
+		private static string FileName(string name, string extension)
+		{
+			var invalid = Path.GetInvalidFileNameChars().Concat(['/', '\\', ':', '*', '?', '"', '<', '>', '|']).ToHashSet();
+			var clean = new string(name.Trim().Select(c => invalid.Contains(c) ? '-' : c).ToArray());
+			if (clean.Length == 0)
+			{
+				clean = "recording";
+			}
+
+			return clean.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? clean : clean + extension;
 		}
 
 		private static string Details(PlayEntry play)

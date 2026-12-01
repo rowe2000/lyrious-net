@@ -254,7 +254,7 @@ namespace Lyrious.UILib.Setlists
 				var popup = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
 
 				// Play: shown as the setlist in the right drawer, not saved.
-				var play = PopupItem(L.T("Just play them"), NoteIcon);
+				var play = PopupItem(L.T("Just play them"), PlayIcon);
 				play.IsEnabled = chosen.Count > 0;
 				play.Click += (_, _) =>
 				{
@@ -1072,9 +1072,9 @@ namespace Lyrious.UILib.Setlists
 			return icon;
 		}
 
-		// The setlist popup's icons: play (notes), a new setlist (a list with a plus), delete (a
+		// The setlist popup's icons: play (a triangle), a new setlist (a list with a plus), delete (a
 		// trash can); and the magnifying glass in the search box.
-		private static string NoteIcon => AppIcons.Load("note");
+		private static string PlayIcon => AppIcons.Load("play");
 		private static string NewSetlistIcon => AppIcons.Load("add-to-setlist");
 		private static string TrashIcon => AppIcons.Load("trash");
 		// An empty check box (a rounded square), for clearing the checks.

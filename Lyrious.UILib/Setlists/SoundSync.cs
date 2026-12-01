@@ -57,11 +57,22 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
-		/// <summary>Sends a file just kept on this device, for the song: now, or once the server can be reached.</summary>
+		// The files kept again (grown, e.g. a session's recording) since they began to be sent: sent again after.
+		private static readonly HashSet<string> Renewed = [];
+
+		/// <summary>
+		/// Sends a file just kept on this device, for the song: now, or once the server can be reached.
+		/// A file kept again (a session's recording that has grown) is sent again, once, as it is then.
+		/// </summary>
 		public static void Upload(Guid songId, string soundId)
 		{
+			lock (Renewed)
+			{
+				Renewed.Add(soundId);
+			}
+
 			var pending = Load();
-			if (!pending.Contains(new Pending(songId, soundId)))
+			if (!pending.Exists(p => p.SoundId == soundId))
 			{
 				pending.Add(new Pending(songId, soundId));
 				Save(pending);
@@ -117,6 +128,49 @@ namespace Lyrious.UILib.Setlists
 			return true;
 		}
 
+		/// <summary>
+		/// Whether this device has the sound file as far as the part wanted (where it stops): a session's
+		/// recording grows as the band plays, and a copy fetched earlier may end before a later song. True for
+		/// a part to the file's end, or a file that isn't an OGG file (it doesn't grow); false when it isn't here.
+		/// </summary>
+		public static async Task<bool> HasAsync(ISoundStore sounds, SoundFile sound)
+		{
+			await using var content = await sounds.OpenAsync(sound.Id);
+			if (content == null)
+			{
+				return false;
+			}
+
+			if (sound.Stop is not { } stop || !sound.Id.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase) || !content.CanSeek)
+			{
+				return true;
+			}
+
+			// Its length from its last page: the sample it has reached (48 kHz in an Opus file), a little before its end at most.
+			var tail = (int)Math.Min(content.Length, 64 * 1024);
+			content.Seek(-tail, System.IO.SeekOrigin.End);
+			var bytes = new byte[tail];
+			var read = 0;
+			while (read < tail && await content.ReadAsync(bytes.AsMemory(read, tail - read)) is > 0 and var n)
+			{
+				read += n;
+			}
+
+			for (var at = read - 27; at >= 0; at--)
+			{
+				if (bytes[at] == 'O' && bytes[at + 1] == 'g' && bytes[at + 2] == 'g' && bytes[at + 3] == 'S')
+				{
+					var granule = BitConverter.ToInt64(bytes, at + 6);
+					if (granule >= 0)
+					{
+						return granule / 48000.0 >= stop - 1;
+					}
+				}
+			}
+
+			return true;
+		}
+
 		/// <summary>Sends the files waiting, one at a time; those that can't be sent yet stay in the list.</summary>
 		public static async Task SendPendingAsync()
 		{
@@ -127,26 +181,49 @@ namespace Lyrious.UILib.Setlists
 
 			try
 			{
-				foreach (var pending in Load())
+				bool again;
+				do
 				{
-					try
+					again = false;
+					foreach (var pending in Load())
 					{
-						await using var content = await sounds.OpenAsync(pending.SoundId);
-						if (content != null)
+						lock (Renewed)
 						{
-							await App.SetlistService.UploadSoundAsync(pending.SongId, pending.SoundId, content);
+							Renewed.Remove(pending.SoundId);
 						}
 
-						// Sent, or no longer on this device (deleted): nothing left to send.
-						var left = Load();
-						left.Remove(pending);
-						Save(left);
-					}
-					catch (Exception)
-					{
-						// Offline, or the song isn't on the server yet: tried again on the next change.
+						try
+						{
+							await using (var content = await sounds.OpenAsync(pending.SoundId))
+							{
+								if (content != null)
+								{
+									await App.SetlistService.UploadSoundAsync(pending.SongId, pending.SoundId, content);
+								}
+							}
+
+							// Kept again meanwhile: sent again as it is now.
+							lock (Renewed)
+							{
+								if (Renewed.Contains(pending.SoundId))
+								{
+									again = true;
+									continue;
+								}
+							}
+
+							// Sent, or no longer on this device (deleted): nothing left to send.
+							var left = Load();
+							left.Remove(pending);
+							Save(left);
+						}
+						catch (Exception)
+						{
+							// Offline, or the song isn't on the server yet: tried again on the next change.
+						}
 					}
 				}
+				while (again);
 			}
 			finally
 			{

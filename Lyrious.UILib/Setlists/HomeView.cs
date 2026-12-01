@@ -101,6 +101,8 @@ namespace Lyrious.UILib.Setlists
 		// The play being timed (added to the playlog on pressing play): its length is stored when
 		// that lyrics page stops scrolling.
 		private (LyricScrollView View, Task<Guid?> Play, DateTime Started)? timedPlay;
+		// The lyrics whose play goes on while Find online is open (see FindLyricsOnlineAsync); null when none.
+		private LyricScrollView? playingAway;
 
 		// Records the band while a song plays, when this device records plays (a device setting).
 		private PlayRecorder? playRecorder;
@@ -416,6 +418,18 @@ namespace Lyrious.UILib.Setlists
 			};
 			// The computer may have changed networks since.
 			menuDrawer.PaneOpened += (_, _) => ShowSharingCode();
+			// Sound files dropped anywhere a page doesn't take them itself (the start page, the drawers, …):
+			// linked to the band's songbook songs their names fit (see LinkDroppedSounds).
+			LinkDroppedSounds(
+				this,
+				async () => currentGroup is { } band ? await service.GetSongbookSongsAsync(band.Id) : [],
+				() => currentGroup?.Name ?? "",
+				() =>
+				{
+					GoBack();
+					return Task.CompletedTask;
+				},
+				fallback: true);
 			// A drawer Escape opened, closed again by Escape with nothing else done in between: the next
 			// Escape opens the other drawer (see OnLyricsEscape). Any close ends what Escape opened.
 			// Only a drawer's own closing counts: the right drawer is inside the left one's content, so
@@ -456,7 +470,8 @@ namespace Lyrious.UILib.Setlists
 					return;
 				}
 
-				if (e.OldValue is LyricScrollView old)
+				// (Not one whose play goes on while it's left, see KeepPlayingDuringFindOnline.)
+				if (e.OldValue is LyricScrollView { KeepPlaying: false } old)
 				{
 					old.SetAutoScroll(false);
 				}
@@ -477,6 +492,20 @@ namespace Lyrious.UILib.Setlists
 					if (history.Count > HistoryLimit)
 					{
 						history.RemoveAt(0);
+					}
+				}
+
+				// The play that went on during Find online stops when somewhere else than its lyrics is gone to.
+				if (playingAway is { } away)
+				{
+					if (!away.IsAutoScrolling || !away.KeepPlaying && ReferenceEquals(e.NewValue, away))
+					{
+						playingAway = null;
+					}
+					else if (e.NewValue is not InternetSongView && !ReferenceEquals(e.NewValue, away) && e.NewValue is not ProgressBar)
+					{
+						playingAway = null;
+						away.SetAutoScroll(false);
 					}
 				}
 
@@ -520,6 +549,7 @@ namespace Lyrious.UILib.Setlists
 
 			// Follow the joined band's current setlist and song, and its play/stop, when another member changes them.
 			service.GroupChanged += OnGroupChanged;
+			service.SongChanged += OnSongChanged;
 			service.PlaybackChanged += OnPlaybackChanged;
 			service.PlaybackPositionChanged += OnPlaybackPositionChanged;
 			service.MemberConnectionChanged += OnMemberConnectionChanged;
@@ -540,6 +570,9 @@ namespace Lyrious.UILib.Setlists
 
 			OnStatusChanged();
 			_ = StartLiveUpdatesAsync();
+			// Recording (when this device records) from logging in until logging out, or while it's turned on.
+			PlaybackSettings.RecordPlaysChanged += OnRecordPlaysChanged;
+			OnRecordPlaysChanged();
 
 			_ = StartAsync();
 		}
@@ -566,14 +599,16 @@ namespace Lyrious.UILib.Setlists
 		private void StopLiveUpdates()
 		{
 			service.GroupChanged -= OnGroupChanged;
+			service.SongChanged -= OnSongChanged;
 			service.PlaybackChanged -= OnPlaybackChanged;
 			service.PlaybackPositionChanged -= OnPlaybackPositionChanged;
 			service.MemberConnectionChanged -= OnMemberConnectionChanged;
 			service.MembersChanged -= OnMembersChanged;
 			service.StatusChanged -= OnStatusChanged;
 			service.JoinedGroupChanged -= OnJoinedGroupChanged;
-			// Logged out (or the app closing) while recording: what was recorded is kept.
-			_ = playRecorder?.StopAsync();
+			// Logged out (or the app closing): recording stops, and what was recorded is kept.
+			_ = playRecorder?.EndAsync();
+			PlaybackSettings.RecordPlaysChanged -= OnRecordPlaysChanged;
 			service.MySongSettingChanged -= OnMySongSettingChanged;
 			service.GuestDataMoved -= OnGuestDataMoved;
 			App.AuthService.SiteManagerChanged -= OnSiteManagerChanged;
@@ -1210,7 +1245,31 @@ namespace Lyrious.UILib.Setlists
 			var play = AddPlayAsync(group.Id, songId, setlistId);
 			timedPlay = (lyrics, play, DateTime.Now);
 			// Recorded until it stops, kept with the play (when this device records plays).
-			Recorder.Start(songId, currentSongName.Text ?? "", play);
+			Recorder.Start(group.Id, songId, currentSongName.Text ?? "", play);
+		}
+
+		/// <summary>Ends the recording (kept if a song was played in it) and, when this device records, begins a new one (another band chosen).</summary>
+		private async Task RestartRecordingAsync()
+		{
+			if (playRecorder is { } recorder)
+			{
+				await recorder.EndAsync();
+			}
+
+			OnRecordPlaysChanged();
+		}
+
+		/// <summary>Recording turned on or off on this device (or logged in): recording starts, or stops and is kept.</summary>
+		private void OnRecordPlaysChanged()
+		{
+			if (PlaybackSettings.RecordPlays)
+			{
+				Recorder.Begin();
+			}
+			else
+			{
+				_ = playRecorder?.EndAsync();
+			}
 		}
 
 		private async Task<Guid?> AddPlayAsync(Guid groupId, Guid songId, Guid? setlistId)
@@ -1365,6 +1424,23 @@ namespace Lyrious.UILib.Setlists
 				bandMembers.Show(shown);
 			}
 		}
+
+		/// <summary>
+		/// Another member changed a song (e.g. added its lyrics while the band plays): the lyrics shown here
+		/// show the change at once, playing on in step (see <see cref="LyricScrollView.ShowChangedSong"/>).
+		/// </summary>
+		private void OnSongChanged(SongDetails song) => Dispatcher.UIThread.Post(() =>
+		{
+			if (page.Content is LyricScrollView lyrics && lyrics.SongId == song.Id)
+			{
+				lyrics.ShowChangedSong(song);
+			}
+
+			if (song.Id == currentSongId)
+			{
+				SetCurrentSong(song, currentEntryId);
+			}
+		});
 
 		private void OnGroupChanged(GroupSummary group) => Dispatcher.UIThread.Post(() =>
 		{
@@ -2162,8 +2238,11 @@ namespace Lyrious.UILib.Setlists
 				return Task.CompletedTask;
 			}),
 			(L.T("Import from file…"), (group, setlist) => ImportSongToSetlistAsync(group, setlist, fromDrawer)),
-			(L.T("Find online…"), (group, setlist) => RunAsync(async () =>
-				ShowInternetSearch(group, await service.GetSongbookSongsAsync(group.Id), setlist, fromDrawer))),
+			(L.T("Find online…"), (group, setlist) =>
+			{
+				KeepPlayingDuringFindOnline();
+				return RunAsync(async () => ShowInternetSearch(group, await service.GetSongbookSongsAsync(group.Id), setlist, fromDrawer));
+			}),
 		];
 
 		/// <summary>Fills in a new song (name, key, tempo, beat, lyrics); saving adds it to the songbook and the setlist.</summary>
@@ -3569,7 +3648,14 @@ namespace Lyrious.UILib.Setlists
 			var isPrivate = start.Group?.IsPrivate == true;
 			groupName.FontWeight = isPrivate ? FontWeight.Normal : FontWeight.SemiBold;
 			groupName.FontStyle = isPrivate ? FontStyle.Italic : FontStyle.Normal;
+			// Another band: the recording so far is kept as the last band's session, and a new one begins for this band.
+			var bandChanged = currentGroup is { } before && before.Id != start.Group?.Id;
 			currentGroup = start.Group;
+			if (bandChanged)
+			{
+				_ = RestartRecordingAsync();
+			}
+
 			LyricsHeader.Current = start.Group?.LyricsHeader;
 			_ = ShowPresentMembersAsync();
 			currentSetlist = null;
@@ -4350,8 +4436,23 @@ namespace Lyrious.UILib.Setlists
 		{
 			if (currentGroup is { } group)
 			{
+				KeepPlayingDuringFindOnline();
 				OpenFromDrawer();
 				_ = RunAsync(async () => ShowInternetSearch(group, await service.GetSongbookSongsAsync(group.Id)));
+			}
+		}
+
+		/// <summary>
+		/// Before Find online opens over the lyrics of a song playing: its play goes on meanwhile (its clock,
+		/// its sound file, the recording and the band's play), and the lyrics go on from where the song is
+		/// when they show again; it stops when another page than those lyrics is gone to (see playingAway).
+		/// </summary>
+		private void KeepPlayingDuringFindOnline()
+		{
+			if (page.Content is LyricScrollView { IsAutoScrolling: true } lyrics)
+			{
+				lyrics.KeepPlaying = true;
+				playingAway = lyrics;
 			}
 		}
 
@@ -4575,6 +4676,22 @@ namespace Lyrious.UILib.Setlists
 				SongEdited(saved);
 				// The next song's name in the toolbar may be the one just renamed.
 				_ = UpdatePlaybackNavigationAsync();
+				// Saved while the song plays on (e.g. lyrics found online): the band gets the new lyrics and
+				// goes on in step by the song's time; where this member is is sent too, once the lyrics have
+				// gone on here and again a little later, to set any member that's off right.
+				if (view.IsAutoScrolling)
+				{
+					foreach (var delay in new[] { 2, 6 })
+					{
+						DispatcherTimer.RunOnce(() =>
+						{
+							if (page.Content == view && view.IsAutoScrolling)
+							{
+								_ = SendPlaybackPositionAsync();
+							}
+						}, TimeSpan.FromSeconds(delay));
+					}
+				}
 			};
 			// Playing turns focus mode on, stopping (pause, or editing) turns it off.
 			// A page that's been replaced (e.g. by the next song) no longer counts.
@@ -5900,6 +6017,10 @@ namespace Lyrious.UILib.Setlists
 		/// </summary>
 		private async Task FindLyricsOnlineAsync(LyricScrollView lyrics, Guid groupId)
 		{
+			// Playing: the play goes on meanwhile, also while the lyrics found are edited; once saved, the
+			// lyrics go on from where the song is by then.
+			KeepPlayingDuringFindOnline();
+
 			var names = (await service.GetSongbookSongsAsync(groupId)).Select(song => song.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
 			var view = new InternetSongView(query => service.SearchInternetAsync(query), names, L.T("Add to this song"),
 				query => service.SearchUltimateGuitarAsync(query),
@@ -6010,7 +6131,11 @@ namespace Lyrious.UILib.Setlists
 		/// </summary>
 		/// <param name="songs">The songs the files can be linked to (read when the files are dropped).</param>
 		/// <param name="name">The songbook's or setlist's name, for the page's text.</param>
-		private void LinkDroppedSounds(Control view, Func<Task<IReadOnlyList<SongDetails>>> songs, Func<string> name, Func<Task> refresh)
+		/// <param name="fallback">
+		/// Only files no page took itself (the whole app, with the band's songbook): not when a page or the
+		/// lyrics handled the drop, nor without a band.
+		/// </param>
+		private void LinkDroppedSounds(Control view, Func<Task<IReadOnlyList<SongDetails>>> songs, Func<string> name, Func<Task> refresh, bool fallback = false)
 		{
 			if (App.SoundStore is not { } sounds)
 			{
@@ -6020,23 +6145,32 @@ namespace Lyrious.UILib.Setlists
 			Avalonia.Input.DragDrop.SetAllowDrop(view, true);
 			view.AddHandler(Avalonia.Input.DragDrop.DragOverEvent, (_, e) =>
 			{
-				if (SoundLinkProposals.DroppedSounds(e).Count > 0)
+				if ((!fallback || currentGroup != null) && SoundLinkProposals.HasDroppedSounds(e))
 				{
 					e.DragEffects = Avalonia.Input.DragDropEffects.Copy;
 					e.Handled = true;
 				}
-			}, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+			}, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: !fallback);
 			view.AddHandler(Avalonia.Input.DragDrop.DropEvent, (_, e) =>
 			{
-				var files = SoundLinkProposals.DroppedSounds(e);
-				if (files.Count == 0)
+				if (!SoundLinkProposals.HasDroppedSounds(e) || fallback && currentGroup == null)
 				{
 					return;
 				}
 
 				e.Handled = true;
+				// The proposals are a page: the drawers make way for it.
+				menuDrawer.IsPaneOpen = false;
+				setlistDrawer.IsPaneOpen = false;
 				_ = RunAsync(async () =>
 				{
+					// Also those in dropped folders (read before the drop is over).
+					var files = await SoundLinkProposals.DroppedSoundsAsync(e);
+					if (files.Count == 0)
+					{
+						return;
+					}
+
 					var candidates = (await songs()).DistinctBy(song => song.Id).Select(song => new SoundLinkProposals.Candidate(song, song.Name)).ToList();
 					var proposals = new SoundLinkProposals(
 						sounds,
@@ -6143,6 +6277,24 @@ namespace Lyrious.UILib.Setlists
 					_ = UpdatePlaybackNavigationAsync();
 				}
 
+				return;
+			}
+
+			// The current song's lyrics still playing (left for Find online from the drawer): back to them, playing on.
+			if (playingAway is { } away && away.SongId == currentSongId && !ReferenceEquals(page.Content, away))
+			{
+				goingBack = true;
+				try
+				{
+					page.Content = away;
+				}
+				finally
+				{
+					goingBack = false;
+				}
+
+				history.Clear();
+				_ = UpdatePlaybackNavigationAsync();
 				return;
 			}
 
