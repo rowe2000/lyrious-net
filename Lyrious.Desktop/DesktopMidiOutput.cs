@@ -12,10 +12,163 @@ namespace Lyrious.Desktop;
 /// <summary>
 /// Sends MIDI on every MIDI output of this computer (Windows and macOS, through DryWetMIDI). The
 /// outputs are looked up at each send, so one plugged in since is used too. Sent in the background,
-/// one batch after the other in the order asked for; an output that fails is skipped.
+/// one batch after the other in the order asked for; an output that fails is skipped. Also routes MIDI
+/// from inputs to outputs (see <see cref="IMidiRouter"/>): each routed input is connected to its outputs,
+/// which get everything that comes in on it.
 /// </summary>
-internal sealed class DesktopMidiOutput : IMidiOutput, IMidiRequester
+internal sealed class DesktopMidiOutput : IMidiOutput, IMidiRequester, IMidiRouter
 {
+    // The routing now: the inputs listened to, their connections, and the outputs held open for them.
+    private readonly List<InputDevice> routedInputs = [];
+    private readonly List<DevicesConnector> connectors = [];
+    // (by their index, as DryWetMIDI lists them)
+    private readonly Dictionary<int, OutputDevice> routedOutputs = [];
+
+    public Task<MidiDevices> GetDevicesAsync() => Task.FromResult(new MidiDevices(Inputs(), Outputs()));
+
+    /// <summary>The inputs there are now, by their index: their names and where they're connected.</summary>
+    private static List<MidiPort> Inputs()
+    {
+        var ports = new List<MidiPort>();
+        try
+        {
+            for (var index = 0; index < InputDevice.GetDevicesCount(); index++)
+            {
+                using var device = InputDevice.GetByIndex(index);
+                ports.Add(new MidiPort(device.Name, MidiPortLocations.Input(index)));
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"MIDI isn't available: {ex.Message}");
+        }
+
+        return ports;
+    }
+
+    /// <summary>The outputs there are now, by their index: their names and where they're connected.</summary>
+    private static List<MidiPort> Outputs()
+    {
+        var ports = new List<MidiPort>();
+        try
+        {
+            for (var index = 0; index < OutputDevice.GetDevicesCount(); index++)
+            {
+                using var device = OutputDevice.GetByIndex(index);
+                ports.Add(new MidiPort(device.Name, MidiPortLocations.Output(index)));
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"MIDI isn't available: {ex.Message}");
+        }
+
+        return ports;
+    }
+
+    public void SetRoutes(IReadOnlyList<MidiRoute> routes)
+    {
+        lock (gate)
+        {
+            StopRouting();
+            if (routes.Count == 0)
+            {
+                return;
+            }
+
+            // Each route's devices among those there are (by name, those in the same place first), by index.
+            var inputs = Inputs();
+            var outputs = Outputs();
+            var found = routes
+                .Select(route => (Input: MidiRouting.Find(route.Input, inputs), Output: MidiRouting.Find(route.Output, outputs)))
+                .Where(route => route.Input != null && route.Output != null)
+                .Distinct();
+            foreach (var byInput in found.GroupBy(route => route.Input!))
+            {
+                try
+                {
+                    var input = InputDevice.GetByIndex(inputs.IndexOf(byInput.Key));
+                    var targets = new List<IOutputDevice>();
+                    foreach (var (_, port) in byInput)
+                    {
+                        try
+                        {
+                            var index = outputs.IndexOf(port!);
+                            if (!routedOutputs.TryGetValue(index, out var output))
+                            {
+                                output = OutputDevice.GetByIndex(index);
+                                output.PrepareForEventsSending();
+                                routedOutputs[index] = output;
+                            }
+
+                            targets.Add(output);
+                        }
+                        catch (Exception ex)
+                        {
+                            // Unplugged meanwhile: left out.
+                            System.Diagnostics.Debug.WriteLine($"Couldn't route to {port!.Name}: {ex.Message}");
+                        }
+                    }
+
+                    if (targets.Count == 0)
+                    {
+                        input.Dispose();
+                        continue;
+                    }
+
+                    var connector = new DevicesConnector(input, targets.ToArray());
+                    connector.Connect();
+                    input.StartEventsListening();
+                    connectors.Add(connector);
+                    routedInputs.Add(input);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Couldn't route from {byInput.Key.Name}: {ex.Message}");
+                }
+            }
+        }
+    }
+
+    /// <summary>Lets go of the routing: the inputs stop being listened to, and the outputs are let go.</summary>
+    private void StopRouting()
+    {
+        foreach (var connector in connectors)
+        {
+            try
+            {
+                connector.Disconnect();
+            }
+            catch (Exception)
+            {
+                // Unplugged meanwhile.
+            }
+        }
+
+        foreach (var input in routedInputs)
+        {
+            try
+            {
+                input.StopEventsListening();
+            }
+            catch (Exception)
+            {
+                // Unplugged meanwhile.
+            }
+
+            input.Dispose();
+        }
+
+        foreach (var output in routedOutputs.Values)
+        {
+            output.Dispose();
+        }
+
+        connectors.Clear();
+        routedInputs.Clear();
+        routedOutputs.Clear();
+    }
+
     /// <summary>
     /// Listens on every MIDI input for System Exclusive messages, sends the request on every output,
     /// and gives back what came until the last of the answer (or the time ran out).
@@ -124,12 +277,12 @@ internal sealed class DesktopMidiOutput : IMidiOutput, IMidiRequester
         }
     }
 
-    private static void SendNow(IReadOnlyList<MidiEvent> events)
+    private void SendNow(IReadOnlyList<MidiEvent> events)
     {
-        ICollection<OutputDevice> devices;
+        int count;
         try
         {
-            devices = OutputDevice.GetAll();
+            count = OutputDevice.GetDevicesCount();
         }
         catch (Exception ex)
         {
@@ -137,21 +290,31 @@ internal sealed class DesktopMidiOutput : IMidiOutput, IMidiRequester
             return;
         }
 
-        foreach (var device in devices)
+        for (var index = 0; index < count; index++)
         {
-            using (device)
+            // One the routing holds open: sent through it (a device may be opened only once, on Windows).
+            OutputDevice? routed;
+            lock (gate)
             {
-                try
+                routed = routedOutputs.GetValueOrDefault(index);
+            }
+
+            OutputDevice? opened = null;
+            try
+            {
+                var device = routed ?? (opened = OutputDevice.GetByIndex(index));
+                foreach (var midiEvent in events)
                 {
-                    foreach (var midiEvent in events)
-                    {
-                        device.SendEvent(midiEvent);
-                    }
+                    device.SendEvent(midiEvent);
                 }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"Couldn't send MIDI to {device.Name}: {ex.Message}");
-                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Couldn't send MIDI to output {index}: {ex.Message}");
+            }
+            finally
+            {
+                opened?.Dispose();
             }
         }
     }

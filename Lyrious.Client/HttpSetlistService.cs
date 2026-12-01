@@ -1049,7 +1049,7 @@ public sealed class HttpSetlistService : ISetlistService
                     .ToArray(),
                 // Every member's and device's recording of the day's session, earliest first.
                 day.Ids.SelectMany(id => recordings[id])
-                    .OrderBy(recording => recording.StartedAt)
+                    .OrderBy(recording => recording.StartedAt.ToUniversalTime())
                     .Select(recording => new SessionRecordingEntry(
                         recording.Id,
                         recording.Sound!,

@@ -138,6 +138,19 @@ namespace Lyrious.UILib
 				: L.T("Open a song to keep a sound for it; here a sound is only played.");
 
 			var tools = new WrapPanel { Orientation = Orientation.Horizontal, Children = { read, cancelRead, none } };
+			if (MidiRouting.Available)
+			{
+				// The MIDI router (inputs to outputs), on a page of its own: the popup closes as it opens.
+				var routing = new Button { Content = L.T("Routing…") };
+				ToolTip.SetTip(routing, L.T("Sends what comes in on MIDI inputs out on MIDI outputs (e.g. a keyboard to a sound module), as you draw it between them. Yours on all your devices."));
+				routing.Click += (_, _) =>
+				{
+					CloseRequested?.Invoke();
+					MidiRouting.Open();
+				};
+				tools.Children.Add(routing);
+			}
+
 			foreach (var child in tools.Children.OfType<Control>())
 			{
 				child.Margin = new Thickness(0, 0, 8, 8);

@@ -65,11 +65,13 @@ namespace Lyrious.UILib.Setlists
 			speed.ValueChanged += (_, _) =>
 			{
 				sounds.Speed = speed.Value;
+				MediaState.SaveTuning(sounds);
 				Show();
 			};
 			pitch.ValueChanged += (_, _) =>
 			{
 				sounds.Pitch = pitch.Value;
+				MediaState.SaveTuning(sounds);
 				Show();
 			};
 			Show();

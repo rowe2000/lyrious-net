@@ -28,6 +28,7 @@ namespace Lyrious.UILib.Setlists
 		private const int MaxMediaLinkLength = 500;
 
 		private readonly ISoundStore sounds;
+		private readonly IReadOnlyList<IStorageFile> lrcFiles;
 		private readonly ISetlistService service;
 
 		/// <summary>
@@ -81,6 +82,9 @@ namespace Lyrious.UILib.Setlists
 		{
 			this.sounds = sounds;
 			this.service = service;
+			// LRC files dropped with the sound files: lyrics for the songs of those with the same names (see LinkAsync).
+			lrcFiles = files.Where(file => LrcLyrics.IsLrcFile(file.Name)).ToList();
+			files = files.Where(file => MediaLinks.IsSoundFile(file.Name)).ToList();
 			var ordered = candidates.OrderBy(c => c.Shown, StringComparer.CurrentCultureIgnoreCase).ToList();
 			var matches = SoundMatching.Match(files.Select(file => file.Name).ToList(), ordered.Select(c => c.Song).ToList());
 			var dontLink = L.T("Don't link");
@@ -276,7 +280,8 @@ namespace Lyrious.UILib.Setlists
 
 			if (item is IStorageFile file)
 			{
-				if (MediaLinks.IsSoundFile(file.Name))
+				// LRC files too: the lyrics of the sound files with the same names (see LrcLyrics).
+				if (MediaLinks.IsSoundFile(file.Name) || LrcLyrics.IsLrcFile(file.Name))
 				{
 					found.Add(file);
 				}
@@ -342,13 +347,15 @@ namespace Lyrious.UILib.Setlists
 						continue;
 					}
 
-					if (field == song.MediaLink)
+					// A song without lyrics gets those of an LRC file with the sound file's name (dropped with it, or beside it).
+					var lyrics = string.IsNullOrWhiteSpace(song.Lyrics) ? await LrcLyrics.ReadForAsync(file, lrcFiles) : null;
+					if (field == song.MediaLink && lyrics == null)
 					{
 						problems.Add(L.T("{0} is linked to {1} already.", file.Name, song.Name));
 					}
 					else
 					{
-						var updated = await service.UpdateSongAsync(song with { MediaLink = field });
+						var updated = await service.UpdateSongAsync(song with { MediaLink = field, Lyrics = lyrics ?? song.Lyrics });
 						saved[updated.Id] = updated;
 						SoundSync.Upload(updated.Id, sound.Id);
 					}

@@ -413,13 +413,23 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>
-		/// The session's recordings (sound files), each once: those kept with the session, earliest first (each
-		/// as long as it was kept), then any only a play names (from older versions of the app), with where its
-		/// last song stops.
+		/// The session's recordings (sound files), each once, in the order they started (whoever recorded them):
+		/// those kept with the session (each as long as it was kept), and any only a play names (from older
+		/// versions of the app, with where its last song stops).
 		/// </summary>
 		private static List<SoundFile> Recordings(PlaylogSummary playlog)
 		{
-			var files = playlog.AllRecordings.Select(FileOf).OfType<SoundFile>().ToList();
+			// Each with when it started (UTC, so devices' clocks in other zones compare): as kept with the session,
+			// or (one only plays name) its first song's start less where that song is in it.
+			var files = new List<(SoundFile File, DateTime StartedAt)>();
+			foreach (var recording in playlog.AllRecordings)
+			{
+				if (FileOf(recording) is { } file)
+				{
+					files.Add((file, recording.StartedAt.ToUniversalTime()));
+				}
+			}
+
 			foreach (var play in playlog.Plays)
 			{
 				if (MediaLinks.SoundOf(play.Recording) is not { } sound)
@@ -427,18 +437,19 @@ namespace Lyrious.UILib.Setlists
 					continue;
 				}
 
-				var at = files.FindIndex(file => file.Id == sound.Id);
+				var at = files.FindIndex(file => file.File.Id == sound.Id);
 				if (at < 0)
 				{
-					files.Add(sound with { Start = null });
+					files.Add((sound with { Start = null }, play.PlayedAt.ToUniversalTime() - TimeSpan.FromSeconds(sound.Start ?? 0)));
 				}
-				else if (sound.Stop is { } stop && files[at].Stop is { } before && stop > before)
+				else if (sound.Stop is { } stop && files[at].File.Stop is { } before && stop > before)
 				{
-					files[at] = files[at] with { Stop = stop };
+					files[at] = (files[at].File with { Stop = stop }, files[at].StartedAt);
 				}
 			}
 
-			return files;
+			// In the order they started, whoever recorded them.
+			return files.OrderBy(file => file.StartedAt).Select(file => file.File).ToList();
 		}
 
 		/// <summary>

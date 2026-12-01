@@ -152,6 +152,24 @@ namespace Lyrious.UILib
 		/// </summary>
 		public const string MidiCommands = "midi-commands";
 
+		/// <summary>
+		/// The member's MIDI routing, which inputs go to which outputs: a JSON array of {"in": input name,
+		/// "out": output name} (see <see cref="MidiRouting"/>); none for no routes. Kept with the user.
+		/// </summary>
+		public const string MidiRoutes = "midi-routes";
+
+		/// <summary>Whether the media player is on (see <see cref="Setlists.MediaState"/>): "true"; off unless turned on. On this device.</summary>
+		public const string MediaOn = "media-on";
+
+		/// <summary>The sound file each song's media player plays, a JSON object of song id → sound file id. On this device.</summary>
+		public const string MediaPicked = "media-picked";
+
+		/// <summary>The speed the sound files play at (1 as recorded, when none). On this device.</summary>
+		public const string MediaSpeed = "media-speed";
+
+		/// <summary>The pitch the sound files play at, in semitones (0 as recorded, when none). On this device.</summary>
+		public const string MediaPitch = "media-pitch";
+
 		/// <summary>The lyrics' zoom in the scroll view (pinch), e.g. "1.4"; none for normal size.</summary>
 		public const string LyricsZoom = "lyrics-zoom";
 

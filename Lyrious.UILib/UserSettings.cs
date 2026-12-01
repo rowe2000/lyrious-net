@@ -39,6 +39,7 @@ namespace Lyrious.UILib
 			SettingKeys.Midi,
 			SettingKeys.MidiExpressions,
 			SettingKeys.MidiCommands,
+			SettingKeys.MidiRoutes,
 			SettingKeys.BandSyncSetlist,
 			SettingKeys.BandSyncSong,
 			SettingKeys.BandSyncPlayback,

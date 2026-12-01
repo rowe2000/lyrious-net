@@ -1075,6 +1075,7 @@ namespace Lyrious.UILib.Setlists
 		public LyricScrollView(SongDetails song, Func<SongDetails, Task<SongDetails>> saveSong, bool startEditing = false)
 		{
 			this.song = song;
+			pickedSoundId = MediaState.Picked(song.Id);
 			clockTimer.Tick += (_, _) => ShowTime();
 			this.saveSong = saveSong;
 			// Where a song's sound file was is remembered until another song is shown.
@@ -3143,6 +3144,9 @@ namespace Lyrious.UILib.Setlists
 						await ChangeAsync(at, field);
 					}
 
+					// No lyrics yet: those of an LRC file with the sound file's name (dropped with it, or beside it).
+					await AddLrcLyricsAsync(file);
+
 					// The other copies of the sound: the band's songs link the kept one instead, and they're deleted.
 					await SoundKeeping.ReplaceSameAsync(sounds, kept, song.Id, MaxMediaLinkLength);
 				}
@@ -3310,10 +3314,18 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		// The media player: on (for every song, until turned off) or off. On, a song's sound file plays
-		// and stops with its lyrics, and the playback toolbar shows its progress, speed and pitch.
-		private static bool mediaOn;
+		// and stops with its lyrics, and the playback toolbar shows its progress, speed and pitch. Kept
+		// over the app's restarts (see MediaState).
+		private static bool mediaOn
+		{
+			// Read once, at its first use (the device's settings are there by then).
+			get => mediaOnNow ??= MediaState.On;
+			set => mediaOnNow = value;
+		}
 
-		// The sound file of this song the media player plays: the one picked last, else its first.
+		private static bool? mediaOnNow;
+
+		// The sound file of this song the media player plays: the one picked last (kept, see MediaState), else its first.
 		private string? pickedSoundId;
 
 		/// <summary>The song's sound file the media player plays; null when it's off, or the song has none (or sounds can't be played here).</summary>
@@ -3345,6 +3357,7 @@ namespace Lyrious.UILib.Setlists
 			if (ActiveSound?.Id == sound.Id)
 			{
 				mediaOn = false;
+				MediaState.On = false;
 				StopMediaOnly();
 			}
 			else
@@ -3357,6 +3370,8 @@ namespace Lyrious.UILib.Setlists
 
 				pickedSoundId = sound.Id;
 				mediaOn = true;
+				MediaState.On = true;
+				MediaState.Pick(song.Id, sound.Id);
 				if (IsAutoScrolling)
 				{
 					_ = StartMediaAsync();
@@ -3710,6 +3725,40 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
+		// LRC files dropped with a sound file, while it's added (see AddLrcLyricsAsync).
+		private IReadOnlyList<IStorageFile> droppedLrcFiles = [];
+
+		/// <summary>
+		/// A sound file added to a song without lyrics: the lyrics of an LRC file with its name (dropped with it,
+		/// or beside it in its folder), timed (see <see cref="LrcLyrics"/>). Saved at once; in the open editor, put
+		/// in its lyrics box (to save) instead. Nothing when the song has lyrics or there's no LRC file.
+		/// </summary>
+		private async Task AddLrcLyricsAsync(IStorageFile sound)
+		{
+			if (!string.IsNullOrWhiteSpace(song.Lyrics) || await LrcLyrics.ReadForAsync(sound, droppedLrcFiles) is not { } lyrics)
+			{
+				return;
+			}
+
+			if (IsEditing)
+			{
+				EditWithLyrics(lyrics);
+				return;
+			}
+
+			try
+			{
+				song = await saveSong(song with { Lyrics = lyrics });
+				ShowSongHeader();
+				ShowLyrics();
+				SongSaved?.Invoke(song);
+			}
+			catch (Exception ex)
+			{
+				System.Diagnostics.Debug.WriteLine($"Couldn't save the lyrics from the LRC file: {ex.Message}");
+			}
+		}
+
 		// This view started a sound playing (in the app): it's stopped when the view goes away.
 		private bool startedSound;
 
@@ -3746,10 +3795,14 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			e.Handled = true;
+			// LRC files dropped with it: the lyrics for a song without any (see AddLrcLyricsAsync).
+			droppedLrcFiles = e.DataTransfer.TryGetFiles()?.OfType<IStorageFile>().Where(file => LrcLyrics.IsLrcFile(file.Name)).ToList() ?? [];
 			foreach (var file in files)
 			{
 				await addDroppedSound!(file);
 			}
+
+			droppedLrcFiles = [];
 
 			if (link != null)
 			{

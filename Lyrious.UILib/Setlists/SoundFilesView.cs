@@ -104,7 +104,8 @@ namespace Lyrious.UILib.Setlists
 				{
 					e.Handled = true;
 					// Also those in dropped folders.
-					if (await SoundLinkProposals.DroppedSoundsAsync(e) is { Count: > 0 } files)
+					// (With the LRC files among them; only those, nothing to link.)
+					if (await SoundLinkProposals.DroppedSoundsAsync(e) is { } files && files.Any(file => MediaLinks.IsSoundFile(file.Name)))
 					{
 						await ProposeLinksAsync(files);
 					}

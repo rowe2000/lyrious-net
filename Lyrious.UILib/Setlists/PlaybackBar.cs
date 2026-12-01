@@ -483,6 +483,7 @@ namespace Lyrious.UILib.Setlists
 			if (App.SoundStore is { CanChangeSpeed: true } sounds)
 			{
 				sounds.Speed = 1;
+				MediaState.SaveTuning(sounds);
 				ShowTuning();
 			}
 		}
@@ -492,6 +493,7 @@ namespace Lyrious.UILib.Setlists
 			if (App.SoundStore is { CanChangePitch: true } sounds)
 			{
 				sounds.Pitch = 0;
+				MediaState.SaveTuning(sounds);
 				ShowTuning();
 			}
 		}
@@ -502,6 +504,7 @@ namespace Lyrious.UILib.Setlists
 			if (App.SoundStore is { CanChangeSpeed: true } sounds)
 			{
 				sounds.Speed = Math.Clamp(Math.Round(sounds.Speed / SpeedStep + direction) * SpeedStep, SoundTuning.MinSpeed, SoundTuning.MaxSpeed);
+				MediaState.SaveTuning(sounds);
 				ShowTuning();
 			}
 		}
@@ -512,6 +515,7 @@ namespace Lyrious.UILib.Setlists
 			if (App.SoundStore is { CanChangePitch: true } sounds)
 			{
 				sounds.Pitch = Math.Clamp(Math.Round(sounds.Pitch) + direction, SoundTuning.MinPitch, SoundTuning.MaxPitch);
+				MediaState.SaveTuning(sounds);
 				ShowTuning();
 			}
 		}

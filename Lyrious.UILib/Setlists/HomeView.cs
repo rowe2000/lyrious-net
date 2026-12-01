@@ -186,6 +186,15 @@ namespace Lyrious.UILib.Setlists
 			memberName.Text = user.DisplayName;
 			// Sound files added here while offline go to the server once it can be reached.
 			SoundSync.Watch(service);
+			// The sound files' speed and pitch as they were (kept over restarts, see MediaState).
+			if (App.SoundStore is { } tunedSounds)
+			{
+				MediaState.RestoreTuning(tunedSounds);
+			}
+
+			// The member's MIDI routing on this device (while MIDI is on), and its page from the MIDI popup.
+			MidiRouting.Watch();
+			MidiRouting.OpenRequested += OnMidiRoutingRequested;
 			// The sound files here get their fingerprints (once), to find the same sound added again (see SoundKeeping).
 			if (App.SoundStore is { } soundStore)
 			{
@@ -623,6 +632,7 @@ namespace Lyrious.UILib.Setlists
 			// Logged out (or the app closing): recording stops, and what was recorded is kept.
 			_ = playRecorder?.EndAsync();
 			PlaybackSettings.RecordPlaysChanged -= OnRecordPlaysChanged;
+			MidiRouting.OpenRequested -= OnMidiRoutingRequested;
 			service.MySongSettingChanged -= OnMySongSettingChanged;
 			service.GuestDataMoved -= OnGuestDataMoved;
 			App.AuthService.SiteManagerChanged -= OnSiteManagerChanged;
@@ -1287,6 +1297,9 @@ namespace Lyrious.UILib.Setlists
 
 			OnRecordPlaysChanged();
 		}
+
+		/// <summary>The MIDI router asked for (from Settings): on a page of its own; its ✕ goes back.</summary>
+		private void OnMidiRoutingRequested() => page.Content = new MidiRouterView();
 
 		/// <summary>Recording turned on or off on this device (or logged in): recording starts, or stops and is kept.</summary>
 		private void OnRecordPlaysChanged()
@@ -6246,8 +6259,9 @@ namespace Lyrious.UILib.Setlists
 				_ = RunAsync(async () =>
 				{
 					// Also those in dropped folders (read before the drop is over).
+					// (With the LRC files among them; only those, nothing to link.)
 					var files = await SoundLinkProposals.DroppedSoundsAsync(e);
-					if (files.Count == 0)
+					if (!files.Any(file => MediaLinks.IsSoundFile(file.Name)))
 					{
 						return;
 					}

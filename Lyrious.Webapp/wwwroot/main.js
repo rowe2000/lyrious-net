@@ -252,7 +252,41 @@ document.addEventListener("click", focusTextInputOnTap);
 // they're listed at each send. Browsers without Web MIDI (Safari) send nothing.
 globalThis.lyriousMidi = (() => {
     let access = null;
+    // The routing now (MidiRouting.cs): each routed input's listener, to take off when routed anew.
+    let routed = [];
     return {
+        // The inputs and outputs, as JSON: {"inputs": [{"name", "id"}, ...], "outputs": [...]} (none without Web
+        // MIDI). The browser's id tells ports with the same name apart.
+        devices: async () => {
+            if (!navigator.requestMIDIAccess) return JSON.stringify({ inputs: [], outputs: [] });
+            access ??= navigator.requestMIDIAccess({ sysex: true });
+            let midi;
+            try { midi = await access; } catch (e) { access = null; return JSON.stringify({ inputs: [], outputs: [] }); }
+            const ports = list => [...list.values()].map(port => ({ name: port.name, id: port.id }));
+            return JSON.stringify({ inputs: ports(midi.inputs), outputs: ports(midi.outputs) });
+        },
+        // Routes MIDI: routes is JSON, [{"in": input id, "out": output id}, ...] (the ports' ids, see devices);
+        // everything coming in on an input is sent on its outputs, as it came. None stops routing.
+        route: async routes => {
+            routed.forEach(({ input, listener }) => input.removeEventListener("midimessage", listener));
+            routed = [];
+            const wanted = JSON.parse(routes || "[]");
+            if (!wanted.length || !navigator.requestMIDIAccess) return;
+            access ??= navigator.requestMIDIAccess({ sysex: true });
+            let midi;
+            try { midi = await access; } catch (e) { access = null; return; }
+            for (const input of midi.inputs.values()) {
+                const outputs = [...midi.outputs.values()].filter(output => wanted.some(r => r.in === input.id && r.out === output.id));
+                if (!outputs.length) continue;
+                const listener = event => {
+                    for (const output of outputs) {
+                        try { output.send(event.data); } catch (e) { console.warn(`Couldn't route MIDI to ${output.name}`, e); }
+                    }
+                };
+                input.addEventListener("midimessage", listener);
+                routed.push({ input, listener });
+            }
+        },
         // "C0 14;CF 01": messages split by ';', their bytes (hex) by spaces.
         send: messages => {
             if (!navigator.requestMIDIAccess) return;
