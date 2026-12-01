@@ -30,8 +30,15 @@ namespace Lyrious.UILib.Setlists
 		private readonly ISoundStore sounds;
 		private readonly ISetlistService service;
 
-		/// <summary>Raised when the chosen files were linked: how many, and what went wrong with the others (empty when nothing did).</summary>
-		public event Action<int, IReadOnlyList<string>>? Linked;
+		/// <summary>
+		/// Raised when the chosen files were linked: how many, what went wrong with the others (empty when
+		/// nothing did), and how many files with the same sound were replaced by them (see <see cref="SoundKeeping"/>).
+		/// </summary>
+		public event Action<int, IReadOnlyList<string>, int>? Linked;
+
+		/// <summary>How many files were replaced by the ones linked, said after it (e.g. "2 files were replaced"); empty when none.</summary>
+		public static string ReplacedText(int replaced)
+			=> replaced == 0 ? "" : L.Plural(replaced, "{0} file was replaced", "{0} files were replaced");
 
 		/// <summary>Raised when Cancel (or the page's ✕) is pressed: nothing is kept.</summary>
 		public event Action? Cancelled;
@@ -116,8 +123,13 @@ namespace Lyrious.UILib.Setlists
 					.Where(c => c.index >= 0)
 					.Select(c => (c.file, ordered[c.index].Song))
 					.ToList();
-				var problems = await LinkAsync(chosen);
-				Linked?.Invoke(chosen.Count - problems.Count, problems);
+				var (problems, replaced) = await LinkAsync(chosen);
+				if (replaced > 0)
+				{
+					count.Text += " · " + ReplacedText(replaced);
+				}
+
+				Linked?.Invoke(chosen.Count - problems.Count, problems, replaced);
 			};
 
 			var list = new DockPanel
@@ -227,36 +239,48 @@ namespace Lyrious.UILib.Setlists
 
 		/// <summary>
 		/// Keeps each file on this device, adds it to its song's media links and sends it to the server for
-		/// the band; what went wrong, one line per file it went wrong for.
+		/// the band; what went wrong, one line per file it went wrong for, and how many files with the same
+		/// sound were replaced.
 		/// </summary>
-		private async Task<IReadOnlyList<string>> LinkAsync(IReadOnlyList<(IStorageFile File, SongDetails Song)> chosen)
+		private async Task<(IReadOnlyList<string> Problems, int Replaced)> LinkAsync(IReadOnlyList<(IStorageFile File, SongDetails Song)> chosen)
 		{
 			var problems = new List<string>();
-			foreach (var (file, song) in chosen)
+			var replaced = 0;
+			// The songs as saved here so far: two files for the same song both stay linked.
+			var saved = new Dictionary<Guid, SongDetails>();
+			foreach (var (file, chosenSong) in chosen)
 			{
+				var song = saved.GetValueOrDefault(chosenSong.Id, chosenSong);
 				try
 				{
-					var sound = new SoundFile(MediaLinks.NewSoundId(file.Name), file.Name);
-					// Room for it among the song's links checked first, so nothing is kept for nothing.
-					if (MediaLinks.With(song.MediaLink, MediaLinks.SoundLink(sound, MaxMediaLinkLength), MaxMediaLinkLength, out var noRoom) is not { } field)
+					// The same sound as a file already here (whatever its name): that one, not a copy (see SoundKeeping).
+					var kept = await SoundKeeping.KeepAsync(sounds, file);
+					if (kept.TooBig || kept.Sound is not { } sound)
+					{
+						problems.Add(L.T("{0} is too big: a sound file can be at most {1} MB.", file.Name, MediaLinks.MaxSoundSize / (1024 * 1024)));
+						continue;
+					}
+
+					// Linked once: other links to the same sound go (the first stays, with its start and stop).
+					if (SoundKeeping.Linked(song.MediaLink, sound, kept.SameIds, MaxMediaLinkLength, out var noRoom) is not { } field)
 					{
 						problems.Add(L.T("{0}: {1}", song.Name, L.T(noRoom!)));
 						continue;
 					}
 
-					await using (var content = await file.OpenReadAsync())
+					if (field == song.MediaLink)
 					{
-						if (content.CanSeek && content.Length > MediaLinks.MaxSoundSize)
-						{
-							problems.Add(L.T("{0} is too big: a sound file can be at most {1} MB.", file.Name, MediaLinks.MaxSoundSize / (1024 * 1024)));
-							continue;
-						}
-
-						await sounds.SaveAsync(sound.Id, content);
+						problems.Add(L.T("{0} is linked to {1} already.", file.Name, song.Name));
+					}
+					else
+					{
+						var updated = await service.UpdateSongAsync(song with { MediaLink = field });
+						saved[updated.Id] = updated;
+						SoundSync.Upload(updated.Id, sound.Id);
 					}
 
-					var saved = await service.UpdateSongAsync(song with { MediaLink = field });
-					SoundSync.Upload(saved.Id, sound.Id);
+					// The other copies of the sound: the band's songs link the kept one instead, and they're deleted.
+					replaced += await SoundKeeping.ReplaceSameAsync(sounds, kept, song.Id, MaxMediaLinkLength);
 				}
 				catch (Exception ex)
 				{
@@ -264,7 +288,7 @@ namespace Lyrious.UILib.Setlists
 				}
 			}
 
-			return problems;
+			return (problems, replaced);
 		}
 	}
 }

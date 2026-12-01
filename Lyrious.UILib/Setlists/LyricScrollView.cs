@@ -3052,19 +3052,31 @@ namespace Lyrious.UILib.Setlists
 
 				try
 				{
-					var sound = new SoundFile(MediaLinks.NewSoundId(file.Name), file.Name);
-					await using (var content = await file.OpenReadAsync())
+					// The same sound as a file already here (whatever its name): that one, not a copy (see SoundKeeping).
+					var kept = await SoundKeeping.KeepAsync(sounds, file);
+					if (kept.TooBig || kept.Sound is not { } sound)
 					{
-						if (content.CanSeek && content.Length > MediaLinks.MaxSoundSize)
-						{
-							showProblem(at, L.T("{0} is too big: a sound file can be at most {1} MB.", file.Name, MediaLinks.MaxSoundSize / (1024 * 1024)));
-							return;
-						}
-
-						await sounds.SaveAsync(sound.Id, content);
+						showProblem(at, L.T("{0} is too big: a sound file can be at most {1} MB.", file.Name, MediaLinks.MaxSoundSize / (1024 * 1024)));
+						return;
 					}
 
-					await AddLinkAsync(at, MediaLinks.SoundLink(sound, MaxMediaLinkLength));
+					// Linked once: other links to the same sound go (the first stays, with its start and stop).
+					var links = getLinks();
+					if (SoundKeeping.Linked(links, sound, kept.SameIds, MaxMediaLinkLength, out var problem) is not { } field)
+					{
+						showProblem(at, problem!);
+					}
+					else if (field == links)
+					{
+						showProblem(at, L.T("{0} is linked to the song already.", file.Name));
+					}
+					else
+					{
+						await ChangeAsync(at, field);
+					}
+
+					// The other copies of the sound: the band's songs link the kept one instead, and they're deleted.
+					await SoundKeeping.ReplaceSameAsync(sounds, kept, song.Id, MaxMediaLinkLength);
 				}
 				catch (Exception ex)
 				{

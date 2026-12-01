@@ -112,8 +112,8 @@ namespace Lyrious.UILib.Setlists
 		private const double SpeedStep = 0.05;
 		private readonly Button slower = HomeView.IconButton(TurtleIcon, L.T("Slower"));
 		private readonly Button faster = HomeView.IconButton(RabbitIcon, L.T("Faster"));
-		private readonly Button lower = SignButton("b", L.T("Lower"));
-		private readonly Button higher = SignButton("#", L.T("Higher"));
+		private readonly Button lower = SignButton(AppIcons.Load("flat"), L.T("Lower"));
+		private readonly Button higher = SignButton(AppIcons.Load("sharp"), L.T("Higher"));
 		private readonly Button speedValue = ValueButton(44);
 		private readonly Button pitchValue = ValueButton(30);
 
@@ -448,23 +448,19 @@ namespace Lyrious.UILib.Setlists
 			ShowProgress();
 		}
 
-		/// <summary>A button with a sign on it, as big as the icon buttons: "#" (sharp, higher) or "b" (flat, lower).</summary>
-		private static Button SignButton(string sign, string description)
+		/// <summary>
+		/// A button with a sign on it, as big as the icon buttons: the sharp (higher) or the flat (lower), as
+		/// they're drawn in the capo icon (same size and lines).
+		/// </summary>
+		private static Button SignButton(string icon, string description)
 		{
-			var button = new Button
-			{
-				Content = new TextBlock { Text = sign, FontSize = 20, FontWeight = FontWeight.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-				Width = 32,
-				Height = 32,
-				Padding = new Thickness(0),
-				HorizontalContentAlignment = HorizontalAlignment.Center,
-				VerticalContentAlignment = VerticalAlignment.Center,
-				Background = Brushes.Transparent,
-				BorderThickness = new Thickness(0),
-				VerticalAlignment = VerticalAlignment.Center,
-			};
-			ToolTip.SetTip(button, description);
-			Avalonia.Automation.AutomationProperties.SetName(button, description);
+			var button = HomeView.IconButton(icon, description);
+			button.Width = 32;
+			button.Height = 32;
+			button.Padding = new Thickness(4);
+			button.HorizontalContentAlignment = HorizontalAlignment.Center;
+			button.VerticalContentAlignment = VerticalAlignment.Center;
+			button.VerticalAlignment = VerticalAlignment.Center;
 			return button;
 		}
 

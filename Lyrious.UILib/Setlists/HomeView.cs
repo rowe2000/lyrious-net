@@ -186,6 +186,11 @@ namespace Lyrious.UILib.Setlists
 			memberName.Text = user.DisplayName;
 			// Sound files added here while offline go to the server once it can be reached.
 			SoundSync.Watch(service);
+			// The sound files here get their fingerprints (once), to find the same sound added again (see SoundKeeping).
+			if (App.SoundStore is { } soundStore)
+			{
+				_ = SoundKeeping.FillHashesAsync(soundStore);
+			}
 			chooseSetlistButton = DrawerPicker(L.T("Setlist"), currentSetlistName, L.T("Choose a setlist"), () =>
 			{
 				if (currentGroup is { } group)
@@ -6186,9 +6191,15 @@ namespace Lyrious.UILib.Setlists
 						L.T("No song in {0} fits the name", name()),
 						pageTitle: L.T("Link sound files"));
 					proposals.Cancelled += GoBack;
-					proposals.Linked += (linked, problems) => _ = RunAsync(async () =>
+					proposals.Linked += (linked, problems, replaced) => _ = RunAsync(async () =>
 					{
 						var done = L.Plural(linked, "Linked {0} sound file", "Linked {0} sound files");
+						// "2 files were replaced": copies of the same sound, now one file.
+						if (replaced > 0)
+						{
+							done += "\n" + SoundLinkProposals.ReplacedText(replaced);
+						}
+
 						ShowNotice(problems.Count == 0 ? done : done + "\n" + string.Join("\n", problems));
 						await refresh();
 					});

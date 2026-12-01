@@ -42,9 +42,14 @@ namespace Lyrious.UILib.Setlists
 		// at a time, as one plays at a time, and kept while the list is made anew (e.g. when a file reaches the server).
 		private static (string Key, TimeSpan At, TimeSpan? Duration)? paused;
 
-		// The item that started the sound playing now (its file and key): several items can play parts
-		// of the same file, and only the one started shows as playing.
-		private static (string Id, string Key)? started;
+		// The item that started the sound playing now (its file and key, and whether it plays the whole
+		// file): several items can play parts of the same file, and only the one started shows as playing;
+		// while the whole file plays (a session), the part it's in shows as playing too, and while a part
+		// plays, the item of the whole file (the session's) shows as playing, at that place in it.
+		private static (string Id, string Key, bool Whole)? started;
+
+		// Whether the button showed as playing when last shown, so a part shows as playing as the whole file reaches it.
+		private bool shownPlaying;
 
 		private readonly ISoundStore sounds;
 		private readonly string id;
@@ -169,7 +174,15 @@ namespace Lyrious.UILib.Setlists
 		/// Whether this sound is the one playing in the app (started by this item, when another item of the
 		/// same file could have started it).
 		/// </summary>
-		private bool IsPlaying => sounds.Playing == id && (started is not { } s || s.Id != id || s.Key == key);
+		private bool IsPlaying => sounds.Playing == id
+			&& (started is not { } s || s.Id != id || s.Key == key || IsWhole || s.Whole && InPart(sounds.Position));
+
+		/// <summary>Whether it plays the whole file (not a part of it).</summary>
+		private bool IsWhole => start <= 0 && stop == null;
+
+		/// <summary>Whether the place in the file is in the part it plays.</summary>
+		private bool InPart(TimeSpan? position)
+			=> position is { } at && at.TotalSeconds >= start && (stop is not { } end || at.TotalSeconds < end);
 
 		/// <summary>Where this sound was paused (and how long its file is); null when it isn't paused.</summary>
 		private (TimeSpan At, TimeSpan? Duration)? Paused => paused is { } p && p.Key == key ? (p.At, p.Duration) : null;
@@ -269,7 +282,7 @@ namespace Lyrious.UILib.Setlists
 				}
 				else
 				{
-					started = (id, key);
+					started = (id, key, IsWhole);
 					if (paused?.Key == key)
 					{
 						paused = null;
@@ -309,7 +322,9 @@ namespace Lyrious.UILib.Setlists
 			ToolTip.SetTip(Button, tip);
 			Avalonia.Automation.AutomationProperties.SetName(Button, tip);
 			dragArea.IsVisible = playing || Paused != null;
-			if (playing)
+			shownPlaying = playing;
+			// Also while another item plays the file: this part shows as playing when the sound reaches it.
+			if (playing || sounds.Playing == id)
 			{
 				timer.Start();
 			}
@@ -329,15 +344,20 @@ namespace Lyrious.UILib.Setlists
 				return;
 			}
 
-			if (!IsPlaying && timer.IsEnabled)
+			if (IsPlaying != shownPlaying || timer.IsEnabled && sounds.Playing != id)
 			{
 				ShowPlaying();
 				return;
 			}
 
+			if (!shownPlaying && Paused == null)
+			{
+				return;
+			}
+
 			var (position, duration) = IsPlaying ? (sounds.Position, sounds.Duration) : Paused is { } p ? (p.At, p.Duration) : (null, null);
-			// At the end of its part (a song in a session's recording), it stops there.
-			if (IsPlaying && stop is { } end && position is { } now && now.TotalSeconds >= end)
+			// At the end of its part (a song in a session's recording), it stops there; not while the whole file plays.
+			if (IsPlaying && started?.Key == key && stop is { } end && position is { } now && now.TotalSeconds >= end)
 			{
 				sounds.Stop();
 				return;

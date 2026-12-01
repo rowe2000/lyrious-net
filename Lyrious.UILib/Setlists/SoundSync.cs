@@ -146,7 +146,24 @@ namespace Lyrious.UILib.Setlists
 				return true;
 			}
 
-			// Its length from its last page: the sample it has reached (48 kHz in an Opus file), a little before its end at most.
+			return await OggSecondsAsync(content) is not { } seconds || seconds >= stop - 1;
+		}
+
+		/// <summary>How long the OGG (Opus) sound file on this device is, in seconds; null when it isn't here or that can't be told.</summary>
+		public static async Task<double?> OggSecondsAsync(ISoundStore sounds, string id)
+		{
+			if (!id.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
+			{
+				return null;
+			}
+
+			await using var content = await sounds.OpenAsync(id);
+			return content is { CanSeek: true } ? await OggSecondsAsync(content) : null;
+		}
+
+		/// <summary>An OGG (Opus) file's length from its last page: the sample it has reached (48 kHz), a little before its end at most.</summary>
+		private static async Task<double?> OggSecondsAsync(System.IO.Stream content)
+		{
 			var tail = (int)Math.Min(content.Length, 64 * 1024);
 			content.Seek(-tail, System.IO.SeekOrigin.End);
 			var bytes = new byte[tail];
@@ -163,12 +180,12 @@ namespace Lyrious.UILib.Setlists
 					var granule = BitConverter.ToInt64(bytes, at + 6);
 					if (granule >= 0)
 					{
-						return granule / 48000.0 >= stop - 1;
+						return granule / 48000.0;
 					}
 				}
 			}
 
-			return true;
+			return null;
 		}
 
 		/// <summary>Sends the files waiting, one at a time; those that can't be sent yet stay in the list.</summary>

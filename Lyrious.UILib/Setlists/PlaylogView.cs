@@ -63,6 +63,7 @@ namespace Lyrious.UILib.Setlists
 
 					var row = PageLayout.ListRow(CompactDate(playlog.CreatedAt), null, () => Show(playlog));
 					row.Content = SessionRowContent(CompactDate(playlog.CreatedAt), detail);
+					AddSessionPlayer(row, playlog);
 					rows.Add((playlog, row));
 					list.Children.Add(row);
 				}
@@ -130,6 +131,90 @@ namespace Lyrious.UILib.Setlists
 				else
 				{
 					row.Classes.Remove("accent");
+				}
+			}
+		}
+
+		/// <summary>
+		/// A play button at the right of a recorded session's row: it plays the whole session's recording
+		/// (its first file, when it was recorded in several), with how far it has played along the bottom;
+		/// meanwhile the song it's at shows as playing among the session's songs, when they're shown.
+		/// </summary>
+		private static void AddSessionPlayer(Button row, PlaylogSummary playlog)
+		{
+			if (Recordings(playlog) is not [var recording, ..] || App.SoundStore is not { } sounds || row.Content is not Control content)
+			{
+				return;
+			}
+
+			var player = new SoundItemPlayer(sounds, recording.Id, L.T("Play the whole session"),
+				async () => (await SoundSync.HasAsync(sounds, recording) || await SoundSync.FetchAsync(recording.Id)) && await sounds.PlayAsync(recording.Id),
+				needsDownload: null);
+			player.Button.Margin = new Thickness(8, 0, 0, 0);
+			DockPanel.SetDock(player.Button, Dock.Right);
+			// Out of the row first: a control can be in one place only.
+			row.Content = null;
+			var line = new DockPanel { Children = { player.Button, content } };
+			// Less room above and below, so the row is as high as without the button; the button at the edge.
+			var padding = new Thickness(16, 4, 0, 4);
+			row.Padding = padding;
+			var card = player.Card(line, padding);
+			// The row's own padding is the room around it: the bar reaches out to the row's edges.
+			card.Padding = new Thickness(0);
+			card.ClipToBounds = false;
+			row.Content = card;
+
+			// Where each song starts in the recording: a thin line up from the bottom edge (a fifth of the
+			// row's height), along the same width as the bar, by its time in the recording's length.
+			var starts = playlog.Plays
+				.Select(play => MediaLinks.SoundOf(play.Recording))
+				.Where(sound => sound?.Id == recording.Id && sound.Start != null)
+				.Select(sound => sound!.Start!.Value)
+				.ToList();
+			if (starts.Count == 0 || card.Child is not Panel inCard)
+			{
+				return;
+			}
+
+			var marks = new Canvas { IsHitTestVisible = false, Margin = new Thickness(-padding.Left, 0, -padding.Right, -padding.Bottom) };
+			inCard.Children.Insert(0, marks);
+			// Until the file's own length is read here: where its last song stops.
+			var length = recording.Stop;
+			void Place()
+			{
+				marks.Children.Clear();
+				var width = marks.Bounds.Width;
+				var height = Math.Round(row.Bounds.Height * 0.2);
+				if (width <= 0 || height <= 0 || length is not > 0)
+				{
+					return;
+				}
+
+				foreach (var start in starts)
+				{
+					var line = new Avalonia.Controls.Shapes.Rectangle { Width = 1.5, Height = height, Opacity = 0.6 };
+					line.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, row.GetObservable(Avalonia.Controls.Primitives.TemplatedControl.ForegroundProperty));
+					Canvas.SetLeft(line, Math.Clamp(start / length.Value, 0, 1) * width - 0.75);
+					Canvas.SetTop(line, marks.Bounds.Height - height);
+					marks.Children.Add(line);
+				}
+			}
+
+			marks.SizeChanged += (_, _) => Place();
+			_ = ReadLengthAsync();
+			async Task ReadLengthAsync()
+			{
+				try
+				{
+					if (await SoundSync.OggSecondsAsync(sounds, recording.Id) is { } seconds && seconds > 0)
+					{
+						length = seconds;
+						Place();
+					}
+				}
+				catch (Exception ex)
+				{
+					System.Diagnostics.Debug.WriteLine($"Couldn't read the session recording's length: {ex.Message}");
 				}
 			}
 		}

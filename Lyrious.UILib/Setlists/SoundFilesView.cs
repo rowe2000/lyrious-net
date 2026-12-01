@@ -175,12 +175,19 @@ namespace Lyrious.UILib.Setlists
 				L.T("Each file is matched by its name to a song that has no media yet. Change the song if it's wrong; files that aren't linked aren't kept."),
 				L.T("No song without media fits the name"));
 			proposals.Cancelled += () => _ = LoadAsync();
-			proposals.Linked += async (_, problems) =>
+			proposals.Linked += async (_, problems, replaced) =>
 			{
 				await LoadAsync();
 				if (problems.Count > 0)
 				{
 					ShowProblem(string.Join("\n", problems));
+				}
+
+				// "2 files were replaced": copies of the same sound, now one file.
+				if (replaced > 0)
+				{
+					notice.Text = SoundLinkProposals.ReplacedText(replaced);
+					notice.IsVisible = true;
 				}
 			};
 			body.Content = proposals;
