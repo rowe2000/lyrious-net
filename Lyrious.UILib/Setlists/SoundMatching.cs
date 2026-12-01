@@ -45,8 +45,37 @@ namespace Lyrious.UILib.Setlists
 			return matched;
 		}
 
-		/// <summary>How well a file name fits a song: 0 not at all; more is better.</summary>
+		/// <summary>
+		/// A song's name and artist from a sound file's name, for a song made for it: "Title - Artist"
+		/// (as "Don't Dream It's Over - Crowded House.m4a"), without a track number in front ("03 - ",
+		/// "1. ", "07 "; a single number and a space stays: "9 to 5"); the artist empty when there's none.
+		/// </summary>
+		public static (string Name, string Artist) NameAndArtist(string fileName)
+		{
+			var title = NewSongTrackNumber().Replace(Path.GetFileNameWithoutExtension(fileName), "").Trim();
+			var parts = title.Split(" - ", 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+			var name = parts.Length > 0 ? SongTitles.Clean(parts[0]) : title;
+			return (name.Length > 0 ? name : title, parts.Length > 1 ? parts[1] : "");
+		}
+
+		// A track number in front of a file name, for a new song's name: two or three digits and a space,
+		// or a number and a separator.
+		[GeneratedRegex(@"^\s*(\d{1,3}\s*[-._)]+\s*|\d{2,3}\s+)")]
+		private static partial Regex NewSongTrackNumber();
+
+		/// <summary>
+		/// How well a file name fits a song: 0 not at all; more is better. A number in front ("03 - …") is
+		/// taken for a track number, unless the name fits better with it ("9 to 5 - Dolly Parton").
+		/// </summary>
 		public static int Score(string fileName, SongDetails song)
+		{
+			var whole = Path.GetFileNameWithoutExtension(fileName);
+			var withoutNumber = TrackNumber().Replace(whole, "");
+			return Math.Max(TitleScore(withoutNumber, song), withoutNumber == whole ? 0 : TitleScore(whole, song));
+		}
+
+		/// <summary>How well a file's title (its name without the extension) fits a song: 0 not at all; more is better.</summary>
+		private static int TitleScore(string title, SongDetails song)
 		{
 			var name = Normal(song.Name);
 			if (name.Length == 0)
@@ -54,7 +83,6 @@ namespace Lyrious.UILib.Setlists
 				return 0;
 			}
 
-			var title = TrackNumber().Replace(Path.GetFileNameWithoutExtension(fileName), "");
 			var whole = Normal(title);
 			if (whole.Length == 0)
 			{
@@ -95,7 +123,7 @@ namespace Lyrious.UILib.Setlists
 			return score;
 		}
 
-		/// <summary>Lower case letters and digits, one space between words, accents kept (å, ä, ö are letters of their own).</summary>
+		/// <summary>Lower case letters and digits, one space between words, apostrophes left out, accents kept (å, ä, ö are letters of their own).</summary>
 		private static string Normal(string? text)
 		{
 			var builder = new StringBuilder();
@@ -103,6 +131,12 @@ namespace Lyrious.UILib.Setlists
 			// would otherwise count as a letter and a space, and never be the song's "ä".
 			foreach (var c in (text ?? "").Normalize(NormalizationForm.FormC).ToLowerInvariant())
 			{
+				// An apostrophe joins its word ("don't" is "dont", as names are often written without it).
+				if (c is '\'' or '\u2019' or '\u2018' or '\u00B4' or '`')
+				{
+					continue;
+				}
+
 				builder.Append(char.IsLetterOrDigit(c) ? c : ' ');
 			}
 

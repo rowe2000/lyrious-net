@@ -4150,7 +4150,7 @@ namespace Lyrious.UILib.Setlists
 			{
 				view.AddHandler(PageLayout.CloseRequestedEvent, (_, _) => Dispatcher.UIThread.Post(() => ReopenSetlistDrawer()));
 			}
-			view.InternetSearchRequested += () => ShowInternetSearch(group, songbook, setlist);
+			view.InternetSearchRequested += typed => ShowInternetSearch(group, songbook, setlist, searchFor: typed);
 			page.Content = view;
 		}
 
@@ -4482,7 +4482,7 @@ namespace Lyrious.UILib.Setlists
 		/// Opened from the right drawer's tools: when a song has been added to the setlist, or the search is
 		/// closed without adding (its ✕ or Escape), back to the page before with the drawer open.
 		/// </param>
-		private void ShowInternetSearch(GroupSummary group, IReadOnlyList<SongDetails> songbook, SetlistSummary? addToSetlist = null, bool fromDrawer = false)
+		private void ShowInternetSearch(GroupSummary group, IReadOnlyList<SongDetails> songbook, SetlistSummary? addToSetlist = null, bool fromDrawer = false, string? searchFor = null)
 		{
 			var names = songbook.Select(song => song.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
 			var addText = addToSetlist == null ? L.T("Add to songbook") : L.T("Add to {0}", addToSetlist.Name);
@@ -4531,6 +4531,11 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			page.Content = view;
+			// Searched straight away for what was typed where it was opened (e.g. Add songs' search box).
+			if (!string.IsNullOrWhiteSpace(searchFor))
+			{
+				view.SearchFor(searchFor);
+			}
 		}
 
 		/// <summary>The lyrics of a song that isn't in the current setlist; back goes to the songbook.</summary>
@@ -6196,7 +6201,9 @@ namespace Lyrious.UILib.Setlists
 						candidates,
 						L.T("Each file is matched by its name to a song in {0}. Change the song if it's wrong; files that aren't linked aren't kept. A song's other media links stay.", name()),
 						L.T("No song in {0} fits the name", name()),
-						pageTitle: L.T("Link sound files"));
+						pageTitle: L.T("Link sound files"),
+						// "Add song": a new song in the band's songbook, named from the file.
+						addSong: currentGroup is { } band ? (songName, artist) => AddSongForSoundAsync(band.Id, songName, artist) : null);
 					proposals.Cancelled += GoBack;
 					proposals.Linked += (linked, problems, replaced) => _ = RunAsync(async () =>
 					{
@@ -6213,6 +6220,13 @@ namespace Lyrious.UILib.Setlists
 					page.Content = proposals;
 				});
 			}, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+		}
+
+		/// <summary>A new song in the band's songbook for a sound file dropped: its name and artist (from the file's name), no lyrics yet.</summary>
+		private async Task<SongDetails> AddSongForSoundAsync(Guid groupId, string songName, string artist)
+		{
+			var song = await service.CreateSongAsync(groupId, songName, "", TimeSpan.Zero);
+			return artist.Length == 0 ? song : await service.UpdateSongAsync(song with { Artist = artist.Length > 100 ? artist[..100] : artist });
 		}
 
 		private void ShowPage(Control view, bool replace)

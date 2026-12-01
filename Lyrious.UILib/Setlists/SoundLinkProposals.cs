@@ -40,6 +40,30 @@ namespace Lyrious.UILib.Setlists
 		public static string ReplacedText(int replaced)
 			=> replaced == 0 ? "" : L.Plural(replaced, "{0} file was replaced", "{0} files were replaced");
 
+		/// <summary>One of a file's choices: its text, and its icon (none for a song).</summary>
+		private sealed record Choice(string Text, string? Icon)
+		{
+			// Its text, also for typing to find a choice in the list.
+			public override string ToString() => Text;
+		}
+
+		/// <summary>A choice as it's shown, in the list and when chosen: its icon (or room for one), then its text.</summary>
+		private static readonly Avalonia.Controls.Templates.FuncDataTemplate<Choice> ChoiceTemplate = new((choice, _) =>
+		{
+			Control icon = choice?.Icon is { } data ? AppIcons.Create(data, 16) : new Border { Width = 16, Height = 16 };
+			icon.VerticalAlignment = VerticalAlignment.Center;
+			return new StackPanel
+			{
+				Orientation = Orientation.Horizontal,
+				Spacing = 8,
+				Children =
+				{
+					icon,
+					new TextBlock { Text = choice?.Text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis },
+				},
+			};
+		});
+
 		/// <summary>Raised when Cancel (or the page's ✕) is pressed: nothing is kept.</summary>
 		public event Action? Cancelled;
 
@@ -48,34 +72,63 @@ namespace Lyrious.UILib.Setlists
 		/// <param name="intro">What the files are matched against, said under the heading.</param>
 		/// <param name="noMatch">Said under a file whose name fits no song.</param>
 		/// <param name="pageTitle">Shown as a page of its own with this title (and a ✕); else only the list, inside another page.</param>
+		/// <param name="addSong">
+		/// Makes a song (its name and artist, from the file's name) to link a file to: offered as "Add song" in
+		/// each file's choice; null offers none.
+		/// </param>
 		public SoundLinkProposals(ISoundStore sounds, ISetlistService service, IReadOnlyList<IStorageFile> files, IReadOnlyList<Candidate> candidates,
-			string intro, string noMatch, string? pageTitle = null)
+			string intro, string noMatch, string? pageTitle = null, Func<string, string, Task<SongDetails>>? addSong = null)
 		{
 			this.sounds = sounds;
 			this.service = service;
 			var ordered = candidates.OrderBy(c => c.Shown, StringComparer.CurrentCultureIgnoreCase).ToList();
 			var matches = SoundMatching.Match(files.Select(file => file.Name).ToList(), ordered.Select(c => c.Song).ToList());
 			var dontLink = L.T("Don't link");
-			var choices = new List<ComboBox>();
+			// "Add song" right after "Don't link" (when songs can be made here); the songs after them.
+			var firstSong = addSong == null ? 1 : 2;
+			var choices = new ComboBox[files.Count];
 			var rows = new StackPanel { Spacing = 6 };
-			for (var i = 0; i < files.Count; i++)
+			// The files that fit no song first (to pick a song for, or add one), then those that fit one.
+			foreach (var i in Enumerable.Range(0, files.Count).OrderBy(i => matches[i] != null))
 			{
-				var items = new List<string> { dontLink };
-				items.AddRange(ordered.Select(c => c.Shown));
+				// "Don't link" with a ✕, "Add song" with a +; the songs after them, their names in line with those.
+				var items = new List<Choice> { new(dontLink, AppIcons.Load("close")) };
+				if (addSong != null)
+				{
+					items.Add(new Choice(L.T("Add song"), PageLayout.AddIcon));
+				}
+
+				items.AddRange(ordered.Select(c => new Choice(c.Shown, null)));
 				var match = matches[i];
 				var choice = new ComboBox
 				{
 					ItemsSource = items,
-					SelectedIndex = match == null ? 0 : ordered.FindIndex(c => c.Song.Id == match.Id) + 1,
+					ItemTemplate = ChoiceTemplate,
+					SelectedIndex = match == null ? 0 : ordered.FindIndex(c => c.Song.Id == match.Id) + firstSong,
 					HorizontalAlignment = HorizontalAlignment.Stretch,
 					MaxDropDownHeight = 320,
 				};
-				choices.Add(choice);
+				choices[i] = choice;
+				var fits = match == null ? noMatch : L.T("Fits {0}", match.Name);
 				var found = new TextBlock
 				{
-					Text = match == null ? noMatch : L.T("Fits {0}", match.Name),
+					Text = fits,
 					FontSize = 12,
 					Opacity = 0.7,
+				};
+				// "Add song": which song it makes (its name and artist from the file's name).
+				var file = files[i];
+				choice.SelectionChanged += (_, _) =>
+				{
+					if (addSong != null && choice.SelectedIndex == 1)
+					{
+						var (name, artist) = SoundMatching.NameAndArtist(file.Name);
+						found.Text = artist.Length > 0 ? L.T("Adds the song {0} by {1}", name, artist) : L.T("Adds the song {0}", name);
+					}
+					else
+					{
+						found.Text = fits;
+					}
 				};
 				var card = new Border
 				{
@@ -119,17 +172,38 @@ namespace Lyrious.UILib.Setlists
 			{
 				link.IsEnabled = false;
 				cancel.IsEnabled = false;
-				var chosen = files.Select((file, i) => (file, index: choices[i].SelectedIndex - 1))
-					.Where(c => c.index >= 0)
-					.Select(c => (c.file, ordered[c.index].Song))
-					.ToList();
-				var (problems, replaced) = await LinkAsync(chosen);
+				var chosen = new List<(IStorageFile File, SongDetails Song)>();
+				var problems = new List<string>();
+				for (var i = 0; i < files.Count; i++)
+				{
+					var index = choices[i].SelectedIndex;
+					if (index >= firstSong)
+					{
+						chosen.Add((files[i], ordered[index - firstSong].Song));
+					}
+					else if (index == 1 && addSong != null)
+					{
+						// A song made for it first, named from the file.
+						var (name, artist) = SoundMatching.NameAndArtist(files[i].Name);
+						try
+						{
+							chosen.Add((files[i], await addSong(name, artist)));
+						}
+						catch (Exception ex)
+						{
+							problems.Add(L.T("Couldn't add the song {0}. {1}", name, ex.Message));
+						}
+					}
+				}
+
+				var (linkProblems, replaced) = await LinkAsync(chosen);
+				problems.AddRange(linkProblems);
 				if (replaced > 0)
 				{
 					count.Text += " · " + ReplacedText(replaced);
 				}
 
-				Linked?.Invoke(chosen.Count - problems.Count, problems, replaced);
+				Linked?.Invoke(chosen.Count - linkProblems.Count, problems, replaced);
 			};
 
 			var list = new DockPanel

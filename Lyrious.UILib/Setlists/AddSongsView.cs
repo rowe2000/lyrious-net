@@ -25,8 +25,8 @@ namespace Lyrious.UILib.Setlists
 		public event Action<IReadOnlyList<SongDetails>>? SongsAdded;
 
 
-		/// <summary>Raised when the user wants to find a song on the internet for this setlist.</summary>
-		public event Action? InternetSearchRequested;
+		/// <summary>Raised when the user wants to find a song on the internet for this setlist, with what's typed in the search box (searched for there).</summary>
+		public event Action<string>? InternetSearchRequested;
 
 		/// <param name="songsInSetlist">Ids of the songs the setlist already has.</param>
 		public AddSongsView(SetlistSummary setlist, IReadOnlyList<SongDetails> songbook, IReadOnlySet<Guid> songsInSetlist)
@@ -64,7 +64,7 @@ namespace Lyrious.UILib.Setlists
 
 			// At the top: find a song that isn't in the songbook yet.
 			var internet = new Button { Content = L.T("Find online…"), Margin = new Thickness(0, 0, 0, 16) };
-			internet.Click += (_, _) => InternetSearchRequested?.Invoke();
+			internet.Click += (_, _) => InternetSearchRequested?.Invoke(searchBox?.Text?.Trim() ?? "");
 			DockPanel.SetDock(internet, Dock.Top);
 
 			var content = new DockPanel { Children = { internet } };
@@ -83,6 +83,9 @@ namespace Lyrious.UILib.Setlists
 				closable: true);
 		}
 
+		// The search box (none without songs in the songbook): what's typed in it goes along to Find online.
+		private TextBox? searchBox;
+
 		/// <summary>
 		/// The songbook's search box and tag buttons (see <see cref="SongsView.TagFilter"/>, without the media
 		/// kinds) above the songs, hiding the rows of the songs that don't match; and a line saying so when none do.
@@ -90,6 +93,7 @@ namespace Lyrious.UILib.Setlists
 		private void AddSearch(DockPanel content, IReadOnlyList<SongDetails> songbook, Control[] rows)
 		{
 			var search = PageLayout.WithClearButton(new TextBox { PlaceholderText = L.T("Search songs, artists, lyrics and tags"), Margin = new Thickness(0, 0, 0, 16) });
+			searchBox = search;
 			DockPanel.SetDock(search, Dock.Top);
 			// A magnifying glass at the left in the box, dimmed like its placeholder (as in the songbook).
 			var searchIcon = SongsView.LineIcon(SongsView.SearchIcon, 16);
