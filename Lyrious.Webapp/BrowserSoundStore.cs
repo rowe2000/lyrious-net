@@ -83,7 +83,12 @@ internal sealed partial class BrowserSoundStore : ISoundStore
         var json = await ListNow();
         using var document = JsonDocument.Parse(json);
         return document.RootElement.EnumerateArray()
-            .Select(sound => new StoredSound(sound.GetProperty("id").GetString() ?? "", sound.GetProperty("size").GetInt64()))
+            .Select(sound => new StoredSound(
+                sound.GetProperty("id").GetString() ?? "",
+                sound.GetProperty("size").GetInt64(),
+                sound.TryGetProperty("created", out var created) && created.ValueKind == JsonValueKind.Number
+                    ? DateTimeOffset.FromUnixTimeMilliseconds(created.GetInt64())
+                    : null))
             .Where(sound => sound.Id.Length > 0)
             .ToList();
     }

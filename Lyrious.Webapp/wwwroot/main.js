@@ -658,9 +658,10 @@ globalThis.lyriousSounds = (() => {
 
     return {
         // The bytes are only valid during this call: copied first, stored after.
+        // Kept as a File, so its lastModified tells when it was kept here (see list).
         save: (id, bytes, type) => {
-            const blob = new Blob([bytes.slice()], { type });
-            return run("readwrite", store => store.put(blob, id));
+            const file = new File([bytes.slice()], id, { type, lastModified: Date.now() });
+            return run("readwrite", store => store.put(file, id));
         },
         // The sound's bytes (to send to the server), or null when it isn't here; copyTo hands them over.
         load: async id => {
@@ -694,7 +695,7 @@ globalThis.lyriousSounds = (() => {
         },
         length: bytes => bytes.length,
         copyTo: (bytes, view) => view.set(bytes),
-        // [{ id, size }] as JSON.
+        // [{ id, size, created }] as JSON; created (ms since 1970) only for those kept as a File.
         list: async () => {
             const sounds = [];
             const db = await open();
@@ -703,7 +704,7 @@ globalThis.lyriousSounds = (() => {
                 request.onsuccess = () => {
                     const cursor = request.result;
                     if (!cursor) return resolve();
-                    sounds.push({ id: String(cursor.key), size: cursor.value?.size ?? 0 });
+                    sounds.push({ id: String(cursor.key), size: cursor.value?.size ?? 0, created: cursor.value instanceof File ? cursor.value.lastModified : null });
                     cursor.continue();
                 };
                 request.onerror = () => reject(request.error);

@@ -216,9 +216,11 @@ namespace Lyrious.UILib.Setlists
 					.Select(pair => new Row(new StoredSound(pair.Key, 0), pair.Value.Name, pair.Value.Songs, false, OnServer: true)));
 				rows.AddRange(recordings.Where(pair => !here.Contains(pair.Key) && !used.ContainsKey(pair.Key))
 					.Select(pair => new Row(new StoredSound(pair.Key, 0), pair.Value.Name, [], false, pair.Value.Song, OnServer: true)));
+				// Newest first (by when each was kept here); those whose time isn't known (e.g. only on the
+				// server) after them, by name.
 				rows = rows
-					.OrderBy(row => row.OnServer)
-					.ThenBy(row => row.Used)
+					.OrderBy(row => row.Sound.Created == null)
+					.ThenByDescending(row => row.Sound.Created)
 					.ThenBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)
 					.ToList();
 				Show(rows);
@@ -337,7 +339,7 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			// One only on the server: a download button, which keeps it on this device (then listed as kept, to play).
-			var player = new SoundItemPlayer(sounds, row.Sound.Id, L.T("Play {0}", row.Name), needsDownload: row.OnServer);
+			var player = new SoundItemPlayer(sounds, row.Sound.Id, L.T("Play {0}", row.Name), needsDownload: row.OnServer, downloadIcon: AppIcons.Sync);
 			player.Downloaded += () => _ = LoadAsync();
 			DockPanel.SetDock(player.Button, Dock.Right);
 

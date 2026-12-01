@@ -78,6 +78,9 @@ namespace Lyrious.UILib
 		Task<SoundWave?> ReadWaveAsync(string id) => Task.FromResult<SoundWave?>(null);
 	}
 
-	/// <summary>A sound kept on this device: its id (see <see cref="Setlists.SoundFile"/>) and its size in bytes.</summary>
-	public sealed record StoredSound(string Id, long Size);
+	/// <summary>
+	/// A sound kept on this device: its id (see <see cref="Setlists.SoundFile"/>), its size in bytes, and when it
+	/// was kept here (null when that isn't known, e.g. kept by an older version in the browser).
+	/// </summary>
+	public sealed record StoredSound(string Id, long Size, System.DateTimeOffset? Created = null);
 }

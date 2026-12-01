@@ -182,7 +182,7 @@ internal sealed class FileSoundStore : ISoundStore
         IReadOnlyList<StoredSound> sounds = Directory.Exists(folder)
             ? new DirectoryInfo(folder).EnumerateFiles()
                 .Where(file => !file.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
-                .Select(file => new StoredSound(file.Name, file.Length))
+                .Select(file => new StoredSound(file.Name, file.Length, new DateTimeOffset(file.CreationTimeUtc)))
                 .ToList()
             : [];
         return Task.FromResult(sounds);
