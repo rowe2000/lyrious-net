@@ -86,6 +86,10 @@ internal sealed class LiveUpdates(HttpAuthService auth) : IAsyncDisposable
                 .AddJsonProtocol(options => options.PayloadSerializerOptions.TypeInfoResolverChain.Insert(0, ClientJsonContext.Default))
                 .WithAutomaticReconnect()
                 .Build();
+            // Silence from the server this long means the connection is gone (the network lost): noticed in
+            // 20 s, not the default 30. The server sends a sign of life every 5 s (see the API's AddSignalR);
+            // an older server every 15 s, which still fits.
+            connection.ServerTimeout = TimeSpan.FromSeconds(20);
 
             foreach (var (hubName, cacheName) in EntityTypes)
             {

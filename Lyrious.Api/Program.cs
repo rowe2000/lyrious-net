@@ -53,7 +53,9 @@ internal class Program
 		builder.Services.AddSwaggerGen();
 
 		// Real-time change notifications. Hub users are identified by the JWT "sub" claim (member id).
-		builder.Services.AddSignalR();
+		// A sign of life to the apps every 5 s (not 15), so an app whose network is gone notices within 20 s
+		// (its ServerTimeout, see LiveUpdates) and goes on offline.
+		builder.Services.AddSignalR(options => options.KeepAliveInterval = TimeSpan.FromSeconds(5));
 		builder.Services.AddSingleton<IUserIdProvider, MemberIdUserIdProvider>();
 		builder.Services.AddSingleton<HubConnectionRegistry>();
 		builder.Services.AddScoped<ChangeNotifier>();

@@ -662,8 +662,15 @@ namespace Lyrious.UILib.Setlists
 			// Gone offline or back online: who's there is different.
 			if (status.Online != wasOnline)
 			{
+				var lost = wasOnline == true && !status.Online;
 				wasOnline = status.Online;
 				_ = ShowPresentMembersAsync();
+				// The network lost (not for a session that's offline anyway): a short toast, and the app goes on as
+				// it was, offline; it connects again by itself in the background once the server can be reached.
+				if (lost && !user.IsGuest && !user.NeedsLogin)
+				{
+					ShowNotice(L.T("Network lost: going on offline"));
+				}
 			}
 
 			if (syncButton != null)

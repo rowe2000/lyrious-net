@@ -196,7 +196,8 @@ namespace Lyrious.UILib
 				login.UserName = last;
 			}
 
-			var view = new LoginView(login);
+			// Without logging in only once someone has logged in on this device.
+			var view = new LoginView(login, App.AuthService.HasLoggedInHere);
 			// ✕: on with the data kept here for the member last logged in (not logged in yet), else without an account.
 			view.GuestRequested += () => ShowLastMemberOrGuest();
 			view.RegisterRequested += () => ShowRegister();
@@ -342,12 +343,20 @@ namespace Lyrious.UILib
 			};
 			home.ForgetSavedPasswordRequested += () => _ = ForgetSavedPasswordAsync();
 			home.SyncRequested += () => ShowSync(home);
-			// Logged out: the app goes on without an account, with this device's own songs.
+			// Logged out: the app goes on without an account, with this device's own songs (once someone has
+			// logged in here; else the login form).
 			home.LogOutRequested += () =>
 			{
 				loggedIn = null;
 				App.AuthService.LogOut();
-				ShowGuest();
+				if (App.AuthService.HasLoggedInHere)
+				{
+					ShowGuest();
+				}
+				else
+				{
+					ShowLogin();
+				}
 			};
 			home.LogInRequested += () =>
 			{

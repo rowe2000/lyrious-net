@@ -9,13 +9,20 @@ namespace Lyrious.UILib.Login
 		/// <summary>Raised when the user wants to create an account instead.</summary>
 		public event Action? RegisterRequested;
 
-		/// <summary>Raised when the user would rather use the app without an account (also by the page's ✕).</summary>
+		/// <summary>
+		/// Raised when the user would rather use the app without logging in (also by the page's ✕): offered
+		/// only once someone has logged in on this device.
+		/// </summary>
 		public event Action? GuestRequested;
 
 		/// <summary>Raised when the user has forgotten their password.</summary>
 		public event Action? ForgotPasswordRequested;
 
-		public LoginView(LoginViewModel viewModel)
+		/// <param name="offline">
+		/// Whether the app can be used here without logging in (someone has logged in on this device before):
+		/// else the first login is needed, and the form says so.
+		/// </param>
+		public LoginView(LoginViewModel viewModel, bool offline = true)
 			: base(viewModel, "Lyrious", L.T("Songs, setlists and lyrics for your band, in sync."), L.T("Log in"), viewModel.LogInAsync)
 		{
 			var userName = AddField(L.T("Username, email or phone"), () => viewModel.UserName, value => viewModel.UserName = value);
@@ -42,8 +49,21 @@ namespace Lyrious.UILib.Login
 				});
 			AddLink(L.T("Forgot my password?"), () => ForgotPasswordRequested?.Invoke());
 			AddLink(L.T("Create an account"), () => RegisterRequested?.Invoke());
-			AddLink(L.T("Use without an account"), () => GuestRequested?.Invoke());
-			AddCloseButton(() => GuestRequested?.Invoke());
+			if (offline)
+			{
+				AddLink(L.T("Use without an account"), () => GuestRequested?.Invoke());
+				AddCloseButton(() => GuestRequested?.Invoke());
+			}
+			else
+			{
+				// Nothing kept here yet: the app works offline only after a first login on this device.
+				AddControl(new Avalonia.Controls.TextBlock
+				{
+					Text = L.T("Log in once on this device to be able to use the app offline."),
+					Opacity = 0.7,
+					TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+				});
+			}
 		}
 	}
 }

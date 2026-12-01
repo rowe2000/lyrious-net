@@ -114,6 +114,8 @@ public sealed class HttpAuthService : IAuthService
     /// (see <see cref="IAuthService.StartLastMemberSession"/>): an offline session without a password, so nothing
     /// is sent (<see cref="CanReauthenticate"/> is false) until they log in.
     /// </summary>
+    public bool HasLoggedInHere => offlineLogins.Any();
+
     public AuthenticatedUser? StartLastMemberSession(string userName)
     {
         if (offlineLogins.Newest(ServerAddress, userName) is not { } login)
@@ -158,14 +160,45 @@ public sealed class HttpAuthService : IAuthService
     /// </summary>
     internal async Task<bool> IsServerUpAsync(CancellationToken cancellationToken = default)
     {
+        // No network at all: no need to wait for an answer.
+        if (!IsNetworkAvailable)
+        {
+            return false;
+        }
+
+        // A sign of life comes at once or not at all: no waiting the full request time for it.
+        using var quick = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        quick.CancelAfter(PingTimeout);
         try
         {
-            using var response = await http.PostAsync("api/ping", content: null, cancellationToken);
-            return response.IsSuccessStatusCode && (await response.Content.ReadAsStringAsync(cancellationToken)).Contains("Pong");
+            using var response = await http.PostAsync("api/ping", content: null, quick.Token);
+            return response.IsSuccessStatusCode && (await response.Content.ReadAsStringAsync(quick.Token)).Contains("Pong");
         }
         catch (System.Exception ex) when (IsNetworkFailure(ex, cancellationToken))
         {
             return false;
+        }
+    }
+
+    // How long a sign of life from the server is waited for.
+    private static readonly System.TimeSpan PingTimeout = System.TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Whether the device has a network at all (as the device says; in a browser, where that can't be
+    /// asked here, it's taken that it has). Without one the server isn't tried: the app goes on offline at once.
+    /// </summary>
+    public static bool IsNetworkAvailable
+    {
+        get
+        {
+            try
+            {
+                return System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable();
+            }
+            catch (System.Exception)
+            {
+                return true;
+            }
         }
     }
 
@@ -247,6 +280,12 @@ public sealed class HttpAuthService : IAuthService
         sessionHow = how;
         try
         {
+            // No network: straight to the offline login, without waiting for the server.
+            if (!IsNetworkAvailable)
+            {
+                throw new HttpRequestException("No network.");
+            }
+
             return await LoginOnlineAsync(userName, password, cancellationToken);
         }
         catch (System.Exception ex) when (IsNetworkFailure(ex, cancellationToken))

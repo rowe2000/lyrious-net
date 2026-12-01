@@ -103,6 +103,12 @@ namespace Lyrious.UILib.Login
 		/// </summary>
 		AuthenticatedUser? StartLastMemberSession(string userName) => null;
 
+		/// <summary>
+		/// Whether someone has logged in online on this device: only then can the app be used here without
+		/// logging in (offline, with the last member's data, or without an account).
+		/// </summary>
+		bool HasLoggedInHere => true;
+
 		/// <summary>The address of the server (host) the app talks to, e.g. https://www.lyrious.se.</summary>
 		string ServerAddress { get; }
 

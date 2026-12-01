@@ -141,6 +141,9 @@ internal sealed class OfflineLogins(ISettingsStore store, IPasswordHasher hasher
     /// <summary>Whether the member has logged in online on this device, to any server.</summary>
     public bool Has(string server, string userName) => Candidates(server, userName).Any();
 
+    /// <summary>Whether anyone has logged in online on this device (on any server), so it can be used offline.</summary>
+    public bool Any() => ReadAll().Any(pair => pair.Value is JsonObject);
+
     public void Remove(string server, string userName)
     {
         var all = ReadAll();

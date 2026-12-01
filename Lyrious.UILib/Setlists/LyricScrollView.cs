@@ -1136,12 +1136,17 @@ namespace Lyrious.UILib.Setlists
 		/// Shows the song's name and details if the setting says so; always while editing (Save and
 		/// Cancel are there) and for a song without lyrics (nothing else would say which song it is).
 		/// </summary>
+		/// <summary>The band's header for the song, as it's shown in front of the lyrics; empty when the band has none.</summary>
+		private string SongHeader()
+			=> LyricsHeader.Expand(LyricsHeader.Definition(LyricsHeader.Current), song, string.IsNullOrWhiteSpace(song.OriginalKey) ? song.PlayingKey : song.OriginalKey, mySetting.ActiveTranspose).Trim();
+
 		private void ShowTitle()
 		{
 			if (Content is Control page)
 			{
 				PageLayout.SetSongTitleContent(page, editHeader);
-				PageLayout.SetSongTitleShown(page, IsEditing || string.IsNullOrWhiteSpace(song.Lyrics));
+				// Without lyrics too, the band's header names the song; without a header, the title does.
+				PageLayout.SetSongTitleShown(page, IsEditing || string.IsNullOrWhiteSpace(song.Lyrics) && SongHeader().Length == 0);
 			}
 		}
 
@@ -2225,20 +2230,38 @@ namespace Lyrious.UILib.Setlists
 				headerLines = shown.Replace("\r\n", "\n").Split('\n').Length - lyrics.Replace("\r\n", "\n").Split('\n').Length;
 				rowsAreMine = mySetting.HasLyrics && !ShowBandLyrics;
 			}
+			else if (hasLyrics)
+			{
+				text = new TextBlock { Text = lyrics, FontSize = 24, LineHeight = 36, TextWrapping = TextWrapping.Wrap };
+			}
 			else
 			{
-				text = new TextBlock
+				// No lyrics yet: the page as with lyrics, the band's header first, and where the lyrics would
+				// start, that there are none yet (and the globe to find them online).
+				var parts = new StackPanel();
+				var header = SongHeader();
+				if (header.Length > 0)
 				{
-					Text = hasLyrics ? lyrics : L.T("There are no lyrics for this song yet. Add them with the pencil button."),
-					FontSize = hasLyrics ? 24 : 16,
-					LineHeight = hasLyrics ? 36 : double.NaN,
-					Opacity = hasLyrics ? 1 : 0.7,
-					TextWrapping = TextWrapping.Wrap,
-				};
+					parts.Children.Add(ChordPro.HasFormatting(header)
+						? ChordPro.Render(Transpose.Chords(header, Transpose.Semitones(song.OriginalKey, song.PlayingKey) + mySetting.ActiveTranspose, ShownKey), fontSize: 24, lineHeight: 36, song.Tempo, song.Beat).Content
+						: new TextBlock { Text = header, FontSize = 24, LineHeight = 36, TextWrapping = TextWrapping.Wrap });
+				}
 
-				// No lyrics yet: the globe, to find them online and bring them into the editor (a stored song's;
+				parts.Children.Add(new TextBlock
+				{
+					Text = L.T("There are no lyrics for this song yet. Add them with the pencil button."),
+					FontSize = 24,
+					LineHeight = 36,
+					Opacity = 0.7,
+					TextWrapping = TextWrapping.Wrap,
+					// The empty line between the header and the lyrics.
+					Margin = new Thickness(0, header.Length > 0 ? 36 : 0, 0, 0),
+				});
+				text = parts;
+
+				// The globe, to find them online and bring them into the editor (a stored song's;
 				// shown before the page connects to it, as the lyrics are made when the view is).
-				if (!hasLyrics && song.Id != Guid.Empty && !WithoutToolbar)
+				if (song.Id != Guid.Empty && !WithoutToolbar)
 				{
 					var findOnline = new Button
 					{
@@ -2252,7 +2275,8 @@ namespace Lyrious.UILib.Setlists
 					};
 					ToolTip.SetTip(findOnline, L.T("Searches for the song's lyrics online; the ones you pick go into the editor, to save"));
 					findOnline.Click += (_, _) => FindOnlineRequested?.Invoke();
-					text = new StackPanel { Spacing = 12, Children = { text, findOnline } };
+					findOnline.Margin = new Thickness(0, 12, 0, 0);
+					parts.Children.Add(findOnline);
 				}
 			}
 

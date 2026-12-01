@@ -63,6 +63,32 @@ public sealed class HttpSetlistService : ISetlistService
 
         // Every login (online or offline) syncs straight away: sends what's waiting, fetches what's new.
         auth.LoggedIn += () => _ = CacheAsync();
+
+        // The device's network lost: offline at once (not after requests time out); back: the server is
+        // tried at once, and the app connects again if it answers. Not in a browser (it can't tell here).
+        try
+        {
+            System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += (_, e) =>
+            {
+                if (cache is not { } current)
+                {
+                    return;
+                }
+
+                if (e.IsAvailable)
+                {
+                    _ = engine.SyncAsync(current);
+                }
+                else
+                {
+                    engine.ReportOffline(current);
+                }
+            };
+        }
+        catch (Exception ex) when (ex is PlatformNotSupportedException or NotSupportedException)
+        {
+            // Then the failed requests and the retries tell instead.
+        }
     }
 
     public event Action<GroupSummary>? GroupChanged;
@@ -717,6 +743,19 @@ public sealed class HttpSetlistService : ISetlistService
     private static T? Find<T>(EntityCache cache, string type, Guid id, JsonTypeInfo<T> info) where T : class
         => cache.Find(type, id) is { } entity && !EntityCache.IsRemoved(entity) ? As(entity, info) : null;
 
+    /// <summary>The server's copy of an entity, if it answers within a few seconds; else null.</summary>
+    private async Task<JsonObject?> TryGetQuicklyAsync(string type, Guid id)
+    {
+        try
+        {
+            return await engine.TryGetAsync(type, id).WaitAsync(TimeSpan.FromSeconds(4));
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+    }
+
     public async Task<GroupSummary?> GetCurrentGroupAsync(CancellationToken cancellationToken = default)
     {
         var groups = await GetGroupsAsync(cancellationToken);
@@ -727,8 +766,10 @@ public sealed class HttpSetlistService : ISetlistService
 
         // Joined one this app hasn't heard of yet (e.g. a band just made on another device): ask the
         // server, rather than joining another and pulling every device of the member away from it.
+        // Only when online, and only a short wait: offline the start page shows at once.
         if (auth.JoinedGroupId is { } joinedId
-            && await engine.TryGetAsync("group", joinedId) is { } fetched
+            && engine.Online
+            && await TryGetQuicklyAsync("group", joinedId) is { } fetched
             && !EntityCache.IsRemoved(fetched))
         {
             var current = await CacheAsync();
@@ -1357,17 +1398,36 @@ public sealed class HttpSetlistService : ISetlistService
         return new ResponseStream(response, await response.Content.ReadAsStreamAsync(cancellationToken));
     }
 
-    /// <summary>A response's content as it comes in; disposing it lets go of the response.</summary>
+    /// <summary>
+    /// A response's content as it comes in; disposing it lets go of the response. Nothing coming in for
+    /// <see cref="Stall"/> (the network lost halfway) fails the read, rather than waiting for minutes.
+    /// </summary>
     private sealed class ResponseStream(HttpResponseMessage response, Stream content) : Stream
     {
+        private static readonly TimeSpan Stall = TimeSpan.FromSeconds(20);
+
+        private async ValueTask<int> ReadOrStallAsync(Memory<byte> buffer, CancellationToken cancellationToken)
+        {
+            using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            stall.CancelAfter(Stall);
+            try
+            {
+                return await content.ReadAsync(buffer, stall.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new HttpRequestException(L.T("The network was lost while downloading."));
+            }
+        }
+
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
         public override long Length => response.Content.Headers.ContentLength ?? throw new NotSupportedException();
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override int Read(byte[] buffer, int offset, int count) => content.Read(buffer, offset, count);
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => content.ReadAsync(buffer, offset, count, cancellationToken);
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => content.ReadAsync(buffer, cancellationToken);
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => ReadOrStallAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => ReadOrStallAsync(buffer, cancellationToken);
         public override void Flush() { }
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
