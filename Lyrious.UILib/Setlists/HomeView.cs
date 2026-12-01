@@ -475,10 +475,17 @@ namespace Lyrious.UILib.Setlists
 					return;
 				}
 
-				// (Not one whose play goes on while it's left, see KeepPlayingDuringFindOnline.)
-				if (e.OldValue is LyricScrollView { KeepPlaying: false } old)
+				// Lyrics left while playing play on (see LyricScrollView's held play), also while another song's
+				// lyrics show: back to them, they go on from where the song is. Only stop (on them), playing
+				// another song, logging out or closing the app ends that play.
+				if (e.OldValue is LyricScrollView { IsAutoScrolling: true, EditorOnly: false } leftPlaying && !ReferenceEquals(e.NewValue, leftPlaying))
 				{
-					old.SetAutoScroll(false);
+					if (playingAway is { } earlier && !ReferenceEquals(earlier, leftPlaying))
+					{
+						earlier.StopPlayingAway();
+					}
+
+					playingAway = leftPlaying;
 				}
 
 				// Remember the page left, for ✕ (pages only: not loading indicators or messages).
@@ -505,16 +512,14 @@ namespace Lyrious.UILib.Setlists
 				{
 					if (ReferenceEquals(e.NewValue, away))
 					{
-						// Back to its lyrics: done, unless the play is still held (the editor open, see KeepPlaying).
-						if (!away.KeepPlaying)
-						{
-							playingAway = null;
-						}
+						// Back to its lyrics: they go on by themselves, and the play toolbar shows them playing.
+						playingAway = null;
+						playbackBar.SetPlaying(away.IsAutoScrolling);
+						playbackBar.SetNextAllowed(!away.IsAutoScrolling);
 					}
-					else if (e.NewValue is not InternetSongView && e.NewValue is not ProgressBar)
+					else if (!away.IsAutoScrolling)
 					{
 						playingAway = null;
-						away.StopPlayingAway();
 					}
 				}
 
@@ -1257,6 +1262,14 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			// The setlist it's played from goes with it, for the sessions (not the songbook shown as a setlist, which sessions don't show).
+			// Another song playing on behind (left for other pages): one song plays at a time, so it ends now,
+			// as with its stop (its play time, its recording), before this one starts.
+			if (playingAway is { } earlier && !ReferenceEquals(earlier, lyrics))
+			{
+				playingAway = null;
+				earlier.StopPlayingAway();
+			}
+
 			var setlistId = currentSetlist is { } setlist && !IsSongbookSetlist(setlist) ? setlist.Id : (Guid?)null;
 			var play = AddPlayAsync(group.Id, songId, setlistId);
 			timedPlay = (lyrics, play, DateTime.Now);
@@ -4165,6 +4178,13 @@ namespace Lyrious.UILib.Setlists
 				playbackEntries = [];
 			}
 
+			// The song still playing, left for another page: its lyrics again, playing on.
+			if (ShowPlayingAway(entry.Song.Id))
+			{
+				RefreshSetlistDrawer(reload: setlistChanged);
+				return;
+			}
+
 			var view = new LyricScrollView(entry.Song, edited => service.UpdateSongAsync(edited));
 			UseMySetting(view, group.Id, entry.Song.Id);
 			ShowMidiProblems(view, group.Id);
@@ -4551,6 +4571,12 @@ namespace Lyrious.UILib.Setlists
 
 			SetCurrentSong(song, null);
 
+			// The song still playing, left for another page: its lyrics again, playing on.
+			if (!startEditing && ShowPlayingAway(song.Id))
+			{
+				return;
+			}
+
 			var view = new LyricScrollView(song, edited => service.UpdateSongAsync(edited), startEditing);
 			UseMySetting(view, group.Id, song.Id);
 			ShowMidiProblems(view, group.Id);
@@ -4647,6 +4673,19 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <param name="groupId">The band the song is shown from (its MIDI commands are sent when it starts and stops).</param>
+		/// <summary>Shows the lyrics of the song when they're playing on while another page was shown; false when they aren't.</summary>
+		private bool ShowPlayingAway(Guid songId)
+		{
+			if (playingAway is not { IsAutoScrolling: true } away || away.SongId != songId || ReferenceEquals(page.Content, away))
+			{
+				return false;
+			}
+
+			page.Content = away;
+			_ = UpdatePlaybackNavigationAsync();
+			return true;
+		}
+
 		private void ShowLyricsPage(LyricScrollView view, Guid groupId)
 		{
 			// No lyrics yet: the globe finds them online, and the ones picked go into its editor.
@@ -4719,8 +4758,16 @@ namespace Lyrious.UILib.Setlists
 			// A page that's been replaced (e.g. by the next song) no longer counts.
 			view.AutoScrollChanged += () =>
 			{
-				// The band's MIDI commands for starting and stopping a song; also when it stops by being left.
 				var started = view.IsAutoScrolling;
+				// This song starts (pressed here or followed with band sync) while another plays on behind: that one
+				// ends first (its MIDI stop before this one's start), as with its stop; one song plays at a time.
+				if (started && playingAway is { } earlier && !ReferenceEquals(earlier, view))
+				{
+					playingAway = null;
+					earlier.StopPlayingAway();
+				}
+
+				// The band's MIDI commands for starting and stopping a song; also when it stops by being left.
 				SendMidi(groupId, (expressions, commands) => Midi.Parse(started ? commands.Start : commands.Stop, expressions));
 
 				// A song of the band plays here, this member's own or followed with band sync: this device's

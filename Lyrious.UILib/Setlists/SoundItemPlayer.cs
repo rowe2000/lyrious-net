@@ -61,6 +61,9 @@ namespace Lyrious.UILib.Setlists
 		private readonly Func<Task<bool>> play;
 		private readonly string playTip;
 		private readonly Path icon;
+		// The download button's line icon, if not the filled arrow; and the icon's fill while it's filled.
+		private readonly string? downloadIcon;
+		private IDisposable? fill;
 		// How far it has played, while it plays (it's played on the sound store's own thread).
 		private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
 		// The room for dragging along the bar: taller than the bar, so a finger finds it.
@@ -95,8 +98,13 @@ namespace Lyrious.UILib.Setlists
 		/// </param>
 		/// <param name="start">Where in the file it starts playing (seconds; a song in a session's recording).</param>
 		/// <param name="stop">Where in the file it stops playing (seconds); null: at the file's end.</param>
-		public SoundItemPlayer(ISoundStore sounds, string id, string playTip, Func<Task<bool>>? play = null, bool? needsDownload = false, double? start = null, double? stop = null)
+		/// <param name="downloadIcon">
+		/// A line icon for the download button instead of the filled arrow (e.g. the sync arrows, as Sessions
+		/// shows it); null for the arrow.
+		/// </param>
+		public SoundItemPlayer(ISoundStore sounds, string id, string playTip, Func<Task<bool>>? play = null, bool? needsDownload = false, double? start = null, double? stop = null, string? downloadIcon = null)
 		{
+			this.downloadIcon = downloadIcon;
 			this.needsDownload = needsDownload == true;
 			this.sounds = sounds;
 			this.id = id;
@@ -108,8 +116,8 @@ namespace Lyrious.UILib.Setlists
 			Button = HomeView.IconButton(PlayIcon, playTip);
 			Button.VerticalAlignment = VerticalAlignment.Center;
 			icon = (Path)Button.Content!;
-			// Filled, as a player's play and pause buttons are.
-			icon.Bind(Shape.FillProperty, icon.GetObservable(Avalonia.Controls.Documents.TextElement.ForegroundProperty));
+			// Filled, as a player's play and pause buttons are (not a line icon for the download, see ShowPlaying).
+			fill = icon.Bind(Shape.FillProperty, icon.GetObservable(Avalonia.Controls.Documents.TextElement.ForegroundProperty));
 			icon.Width = icon.Height = 18;
 			icon.Stretch = Stretch.Uniform;
 
@@ -317,7 +325,19 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			var download = needsDownload && !playing;
-			icon.Data = Geometry.Parse(playing ? PauseIcon : download ? DownloadIcon : PlayIcon);
+			icon.Data = Geometry.Parse(playing ? PauseIcon : download ? downloadIcon ?? DownloadIcon : PlayIcon);
+			// A line icon (the download's, when one is given) isn't filled; the play, pause and arrow are.
+			var lines = download && downloadIcon != null;
+			if (lines && fill != null)
+			{
+				fill.Dispose();
+				fill = null;
+				icon.Fill = null;
+			}
+			else if (!lines && fill == null)
+			{
+				fill = icon.Bind(Shape.FillProperty, icon.GetObservable(Avalonia.Controls.Documents.TextElement.ForegroundProperty));
+			}
 			var tip = playing ? L.T("Pause") : download ? L.T("Download it to this device, to play") : Paused != null ? L.T("Play on from where it was paused") : playTip;
 			ToolTip.SetTip(Button, tip);
 			Avalonia.Automation.AutomationProperties.SetName(Button, tip);

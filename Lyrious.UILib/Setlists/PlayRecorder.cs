@@ -52,6 +52,12 @@ namespace Lyrious.UILib.Setlists
 		// A song followed (band sync) before the file was begun: its band and song, for the file once it is.
 		private (Guid GroupId, Guid SongId)? playedBeforeFile;
 
+		// The recorder recording on this device now (one at a time: the logged-in member's); null when none records.
+		private static PlayRecorder? active;
+
+		/// <summary>Whether this device is recording the band's session now (see Sessions' red recording mark).</summary>
+		public static bool IsRecordingNow => active is { } recorder && recorder.recording;
+
 		/// <summary>Whether this device can record (it has a sound input and keeps sound files).</summary>
 		public static bool IsSupported => App.AudioRecorder != null && App.SoundStore != null;
 
@@ -67,6 +73,7 @@ namespace Lyrious.UILib.Setlists
 				}
 
 				recording = true;
+				active = this;
 				thisRun = ++run;
 				sampleRate = null;
 				waiting.Clear();
@@ -89,6 +96,11 @@ namespace Lyrious.UILib.Setlists
 				}
 
 				recording = false;
+				if (active == this)
+				{
+					active = null;
+				}
+
 				run++;
 			}
 

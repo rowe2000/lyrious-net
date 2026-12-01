@@ -64,8 +64,9 @@ namespace Lyrious.UILib.Setlists
 					}
 
 					var row = PageLayout.ListRow(CompactDate(playlog.CreatedAt), null, () => Show(playlog));
-					row.Content = SessionRowContent(CompactDate(playlog.CreatedAt), detail);
-					AddSessionPlayer(row, playlog);
+					var rowContent = SessionRowContent(CompactDate(playlog.CreatedAt), detail);
+					sessionRows[playlog.Id] = (row, rowContent);
+					AddSessionPlayer(row, playlog, rowContent);
 					rows.Add((playlog, row));
 					list.Children.Add(row);
 				}
@@ -124,19 +125,6 @@ namespace Lyrious.UILib.Setlists
 				shown.Children.Add(PlayRow(playlog, play));
 			}
 
-			// Every member's and device's recording of the session, each to play as a whole.
-			if (playlog.AllRecordings.Count > 0 && App.SoundStore is { } sounds)
-			{
-				shown.Children.Add(new TextBlock { Text = L.T("Recordings"), FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 8, 0, 0) });
-				foreach (var recording in playlog.AllRecordings)
-				{
-					if (FileOf(recording) is { } file)
-					{
-						shown.Children.Add(RecordingRow(sounds, recording, file));
-					}
-				}
-			}
-
 			foreach (var (rowPlaylog, row) in rows)
 			{
 				if (ReferenceEquals(rowPlaylog, playlog))
@@ -150,26 +138,101 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
+		// The recording chosen for each session (its sound file's id) in its row's dropdown; the earliest when none is.
+		private readonly Dictionary<Guid, string> chosenRecording = [];
+
+		// Each session's row in the list, and its date and details (to make the row again with another recording).
+		private readonly Dictionary<Guid, (Button Row, Control Content)> sessionRows = [];
+
 		/// <summary>
-		/// A play button at the right of a recorded session's row: it plays the whole session's recording
-		/// (its first file, when it was recorded in several), with how far it has played along the bottom;
-		/// meanwhile the song it's at shows as playing among the session's songs, when they're shown.
+		/// A song of the session is played from one of its recordings: the session's row plays that recording
+		/// too when it played another (its dropdown, bar and song marks with it), so it shows where the song is.
 		/// </summary>
-		private static void AddSessionPlayer(Button row, PlaylogSummary playlog)
+		private void ShowRecordingInRow(PlaylogSummary playlog, string fileId)
 		{
-			if (Recordings(playlog) is not [var recording, ..] || App.SoundStore is not { } sounds || row.Content is not Control content)
+			var files = Recordings(playlog);
+			var current = files.FirstOrDefault(file => file.Id == chosenRecording.GetValueOrDefault(playlog.Id)) ?? files.FirstOrDefault();
+			if (current == null || current.Id == fileId || !files.Any(file => file.Id == fileId) || !sessionRows.TryGetValue(playlog.Id, out var session))
 			{
 				return;
 			}
 
+			chosenRecording[playlog.Id] = fileId;
+			AddSessionPlayer(session.Row, playlog, session.Content);
+		}
+
+		/// <summary>
+		/// A play button at the right of a recorded session's row: it plays the whole session's recording,
+		/// with how far it has played along the bottom; meanwhile the song it's at shows as playing among the
+		/// session's songs, when they're shown. A session recorded by several members or devices has a dropdown
+		/// before it, to choose whose recording plays (the session's songs play from it too, where it has them).
+		/// </summary>
+		/// <param name="content">The row's date and details, kept to make the row again with another recording.</param>
+		private void AddSessionPlayer(Button row, PlaylogSummary playlog, Control content)
+		{
+			var files = Recordings(playlog);
+			if (files.Count == 0 || App.SoundStore is not { } sounds)
+			{
+				row.Content = content;
+				return;
+			}
+
+			var recording = files.FirstOrDefault(file => file.Id == chosenRecording.GetValueOrDefault(playlog.Id)) ?? files[0];
 			var player = new SoundItemPlayer(sounds, recording.Id, L.T("Play the whole session"),
 				async () => (await SoundSync.HasAsync(sounds, recording) || await SoundSync.FetchAsync(recording.Id)) && await sounds.PlayAsync(recording.Id),
-				needsDownload: null);
+				needsDownload: null, downloadIcon: AppIcons.Sync);
 			player.Button.Margin = new Thickness(8, 0, 0, 0);
 			DockPanel.SetDock(player.Button, Dock.Right);
-			// Out of the row first: a control can be in one place only.
+			// Out of where it was first: a control can be in one place only.
 			row.Content = null;
-			var line = new DockPanel { Children = { player.Button, content } };
+			(content.Parent as Panel)?.Children.Remove(content);
+			var line = new DockPanel { Children = { player.Button } };
+			// The session's recordings saved where the user picks (as the export beside the shown session's title).
+			var export = HomeView.IconButton(ExportIcon, L.T("Export the session's recording…"));
+			export.VerticalAlignment = VerticalAlignment.Center;
+			export.Click += (_, e) =>
+			{
+				// Not a click on the row (which shows the session).
+				e.Handled = true;
+				_ = ExportSessionAsync(playlog);
+			};
+			DockPanel.SetDock(export, Dock.Right);
+			line.Children.Add(export);
+			if (files.Count > 1)
+			{
+				// Whose recording: who recorded it and when it started (one only a play names: its file's name).
+				var choice = new ComboBox
+				{
+					ItemsSource = files.Select(file => RecordingName(playlog, file)).ToList(),
+					SelectedIndex = files.IndexOf(recording),
+					VerticalAlignment = VerticalAlignment.Center,
+					MaxWidth = 180,
+					Margin = new Thickness(8, 0, 0, 0),
+				};
+				ToolTip.SetTip(choice, L.T("Whose recording plays"));
+				choice.SelectionChanged += (_, _) =>
+				{
+					if (choice.SelectedIndex < 0 || files[choice.SelectedIndex].Id == recording.Id)
+					{
+						return;
+					}
+
+					chosenRecording[playlog.Id] = files[choice.SelectedIndex].Id;
+					// The row again with that recording (and the session's songs with it, when it's shown).
+					Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+					{
+						AddSessionPlayer(row, playlog, content);
+						if (ReferenceEquals(shownPlaylog, playlog))
+						{
+							Show(playlog);
+						}
+					});
+				};
+				DockPanel.SetDock(choice, Dock.Right);
+				line.Children.Add(choice);
+			}
+
+			line.Children.Add(content);
 			// Less room above and below, so the row is as high as without the button; the button at the edge.
 			var padding = new Thickness(16, 4, 0, 4);
 			row.Padding = padding;
@@ -179,7 +242,7 @@ namespace Lyrious.UILib.Setlists
 			card.ClipToBounds = false;
 			row.Content = card;
 
-			// Where each song starts in the recording: a thin line up from the bottom edge (a fifth of the
+			// Where each song starts in the recording: a thin line up from the bottom edge (a tenth of the
 			// row's height), along the same width as the bar, by its time in the recording's length.
 			var starts = playlog.Plays
 				.Select(play => PartOf(playlog, play, recording.Id))
@@ -191,7 +254,13 @@ namespace Lyrious.UILib.Setlists
 				return;
 			}
 
-			var marks = new Canvas { IsHitTestVisible = false, Margin = new Thickness(-padding.Left, 0, -padding.Right, -padding.Bottom) };
+			// A strip along the row's bottom edge (where the bar is), as high as the lines: they stand on that edge.
+			var marks = new Canvas
+			{
+				IsHitTestVisible = false,
+				VerticalAlignment = VerticalAlignment.Bottom,
+				Margin = new Thickness(-padding.Left, 0, -padding.Right, -padding.Bottom),
+			};
 			inCard.Children.Insert(0, marks);
 			// Until the file's own length is read here: as long as it was kept with the session (or where its last song stops).
 			var length = recording.Stop ?? starts.DefaultIfEmpty(0).Max();
@@ -199,23 +268,40 @@ namespace Lyrious.UILib.Setlists
 			{
 				marks.Children.Clear();
 				var width = marks.Bounds.Width;
-				var height = Math.Round(row.Bounds.Height * 0.2);
+				var height = Math.Round(row.Bounds.Height * 0.1);
 				if (width <= 0 || height <= 0 || length is not > 0)
 				{
 					return;
 				}
+
+				marks.Height = height;
 
 				foreach (var start in starts)
 				{
 					var line = new Avalonia.Controls.Shapes.Rectangle { Width = 1.5, Height = height, Opacity = 0.6 };
 					line.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, row.GetObservable(Avalonia.Controls.Primitives.TemplatedControl.ForegroundProperty));
 					Canvas.SetLeft(line, Math.Clamp(start / length, 0, 1) * width - 0.75);
-					Canvas.SetTop(line, marks.Bounds.Height - height);
+					Canvas.SetTop(line, 0);
 					marks.Children.Add(line);
 				}
 			}
 
-			marks.SizeChanged += (_, _) => Place();
+			marks.SizeChanged += (e, args) =>
+			{
+				// Only a change of width needs placing again (its height is the lines').
+				if (args.WidthChanged)
+				{
+					Place();
+				}
+			};
+			// The row's height sets the lines' (a tenth of it).
+			row.SizeChanged += (_, args) =>
+			{
+				if (args.HeightChanged)
+				{
+					Place();
+				}
+			};
 			_ = ReadLengthAsync();
 			async Task ReadLengthAsync()
 			{
@@ -267,12 +353,43 @@ namespace Lyrious.UILib.Setlists
 			// when it isn't on this device (or the copy here ends before the song), with how far it has played
 			// along the bottom.
 			SoundItemPlayer? player = null;
-			if (PartOf(playlog, play) is { } recording && App.SoundStore is { } sounds)
+			// From the recording chosen for the session, where it has the song; else the earliest that has it.
+			var chosen = chosenRecording.GetValueOrDefault(playlog.Id);
+			var part = (chosen != null ? PartOf(playlog, play, chosen) : null) ?? PartOf(playlog, play);
+			if (IsBeingRecorded(playlog, play))
+			{
+				// Being recorded now: a red recording mark where its play button would be (only a sign, nothing to press).
+				var mark = new Avalonia.Controls.Shapes.Ellipse
+				{
+					Width = 14,
+					Height = 14,
+					Fill = new SolidColorBrush(Color.Parse("#E81123")),
+					HorizontalAlignment = HorizontalAlignment.Center,
+					VerticalAlignment = VerticalAlignment.Center,
+				};
+				// As much room as the play button takes, so the row looks the same.
+				var markBox = new Border { Width = 34, Height = 34, Child = mark, Background = Brushes.Transparent };
+				ToolTip.SetTip(markBox, L.T("Recording now"));
+				DockPanel.SetDock(markBox, Dock.Right);
+				row.Children.Add(markBox);
+				row.Children.Add(content);
+				var marked = new Border { Padding = new Thickness(16, 0, 0, 0), Child = row, CornerRadius = new CornerRadius(6) };
+				ListKeys.SetIsItem(marked, true);
+				marked.Bind(Border.BackgroundProperty, marked.GetResourceObservable(LyriousTheme.CardBrush));
+				return marked;
+			}
+
+			if (part is { } recording && App.SoundStore is { } sounds)
 			{
 				// (Not on this device: a download button first; the play still fetches it if it's gone meanwhile.)
 				player = new SoundItemPlayer(sounds, recording.Id, L.T("Play the band's recording of it"),
-					async () => (await SoundSync.HasAsync(sounds, recording) || await SoundSync.FetchAsync(recording.Id)) && await sounds.PlayAsync(recording.Id),
-					needsDownload: null, start: recording.Start, stop: recording.Stop);
+					async () =>
+					{
+						// The session's row with this recording, so it shows where the song is (see ShowRecordingInRow).
+						ShowRecordingInRow(playlog, recording.Id);
+						return (await SoundSync.HasAsync(sounds, recording) || await SoundSync.FetchAsync(recording.Id)) && await sounds.PlayAsync(recording.Id);
+					},
+					needsDownload: null, downloadIcon: AppIcons.Sync, start: recording.Start, stop: recording.Stop);
 				DockPanel.SetDock(player.Button, Dock.Right);
 				row.Children.Add(player.Button);
 
@@ -324,6 +441,30 @@ namespace Lyrious.UILib.Setlists
 			return files;
 		}
 
+		/// <summary>
+		/// Whether the song is being recorded on this device now: the newest song of today's session, not stopped
+		/// yet (a play gets its length when it stops), while this device records.
+		/// </summary>
+		private bool IsBeingRecorded(PlaylogSummary playlog, PlayEntry play)
+			=> PlayRecorder.IsRecordingNow
+			   && ReferenceEquals(playlog, playlogs.FirstOrDefault())
+			   && playlog.CreatedAt.Date == DateTime.Today
+			   && playlog.Plays.Count > 0 && ReferenceEquals(playlog.Plays[^1], play)
+			   && play.Duration == TimeSpan.Zero;
+
+		/// <summary>A recording as its session's dropdown names it: the initials of who recorded it and when it started; else (one only a play names) its file's name.</summary>
+		private static string RecordingName(PlaylogSummary playlog, SoundFile file)
+		{
+			if (playlog.AllRecordings.FirstOrDefault(recording => MediaLinks.SoundOf(recording.Sound)?.Id == file.Id) is { } kept)
+			{
+				// Short, for the dropdown in the row: the member's initials and the time it started.
+				var who = string.IsNullOrWhiteSpace(kept.Member) ? "?" : Initials(kept.Member);
+				return $"{who} {kept.StartedAt.ToLocalTime():t}";
+			}
+
+			return System.IO.Path.GetFileNameWithoutExtension(file.Name);
+		}
+
 		/// <summary>A session recording's sound file, as long as it was kept (its stop); null when its link isn't a sound file's.</summary>
 		private static SoundFile? FileOf(SessionRecordingEntry recording)
 			=> MediaLinks.SoundOf(recording.Sound) is { } sound
@@ -360,26 +501,6 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			return MediaLinks.SoundOf(play.Recording) is { } named && (inFile == null || named.Id == inFile) ? named : null;
-		}
-
-		/// <summary>
-		/// A recording of the session in its list: who recorded it, when it started and how long it is, with a
-		/// play button (and how far it has played along the bottom).
-		/// </summary>
-		private static Control RecordingRow(ISoundStore sounds, SessionRecordingEntry recording, SoundFile file)
-		{
-			var who = string.IsNullOrWhiteSpace(recording.Member) ? L.T("A member") : recording.Member;
-			var length = recording.Duration.ToString(recording.Duration.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture);
-			var content = PageLayout.RowContent(who, $"{recording.StartedAt.ToLocalTime():t} · {length}");
-			var player = new SoundItemPlayer(sounds, file.Id, L.T("Play {0}'s recording", who),
-				async () => (await SoundSync.HasAsync(sounds, file) || await SoundSync.FetchAsync(file.Id)) && await sounds.PlayAsync(file.Id),
-				needsDownload: null);
-			DockPanel.SetDock(player.Button, Dock.Right);
-			var row = new DockPanel { MinHeight = 34, Children = { player.Button, content } };
-			var card = player.Card(row, new Thickness(16, 0, 0, 0));
-			card.CornerRadius = new CornerRadius(6);
-			card.Bind(Border.BackgroundProperty, card.GetResourceObservable(LyriousTheme.CardBrush));
-			return card;
 		}
 
 		/// <summary>The sound file's content, fetched from the server first when it isn't on this device (or ends too soon); null when it can't be had.</summary>

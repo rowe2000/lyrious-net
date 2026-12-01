@@ -146,6 +146,10 @@ namespace Lyrious.UILib.Setlists
 		// Whether the lyrics have been put at their start once they were first laid out (and show).
 		private bool positioned;
 
+		// Where the song was when the editor opened (its time, for timed lyrics; how far down the lyrics), to be
+		// there again once the edited lyrics show (see PlaceAfterEdit); null when not coming from the editor.
+		private (double? Seconds, double? Share)? editPlace;
+
 		/// <summary>Where the lyrics start: their top just below the toolbar (scrolled up from there, the room above them shows).</summary>
 		private double StartOffset => Math.Max(0, overscroll - RoomForToolbar);
 
@@ -190,9 +194,48 @@ namespace Lyrious.UILib.Setlists
 			scroller.UpdateLayout();
 			scroller.Offset = new Vector(scroller.Offset.X, Math.Clamp(first ? StartOffset : scroller.Offset.Y + shift, 0, MaxOffset(scroller)));
 			timeline = null; // Its start depends on the view's height.
+			if (first)
+			{
+				PlaceAfterEdit();
+			}
 			// Now at their start: they show (hidden until here, so they don't show at the top first and then jump).
 			zoomHost.Opacity = 1;
 		}
+		/// <summary>
+		/// The edited lyrics shown (saved or not): at the song's place, not their top. Timed lyrics at the song's
+		/// time (where its sound file is, if one plays), the others as far down as they were.
+		/// </summary>
+		private void PlaceAfterEdit()
+		{
+			if (editPlace is not { } place)
+			{
+				return;
+			}
+
+			editPlace = null;
+			var seconds = SongSoundSeconds ?? place.Seconds;
+			if (IsTimed && seconds is { } at)
+			{
+				GoToPlayPosition(at);
+			}
+			else if (!IsTimed && place.Share is { } share)
+			{
+				GoToPlayPosition(share);
+			}
+		}
+
+		/// <summary>How far down the lyrics the line under the toolbar is (0 at the start, 1 at the end); null before they're laid out.</summary>
+		private double? ShareDown()
+		{
+			if (scroller is not { } viewer || viewer.Extent.Height <= 0)
+			{
+				return null;
+			}
+
+			var height = viewer.Extent.Height - overscroll - overscrollBottom;
+			return height > 0 ? Math.Clamp((viewer.Offset.Y - StartOffset) / height, 0, 1) : 0;
+		}
+
 		private List<Control> lines = [];
 		private List<double> lineOpacities = [];
 		private List<(double Seconds, int Line)> parts = [];
@@ -304,10 +347,10 @@ namespace Lyrious.UILib.Setlists
 		public bool IsAutoScrolling => scrollTimer.IsEnabled || heldPlay != null;
 
 		/// <summary>
-		/// While playing, the play goes on when the lyrics are left for a while or the editor opens (e.g. to
-		/// find the song's lyrics online and save them): its clock, its sound file, the band's play. When the
-		/// lyrics show again, they go on from where the song is by then (by its time). Ends then, or when the
-		/// play is stopped.
+		/// While playing, the play goes on also through the editor (e.g. opened to find the song's lyrics online
+		/// and save them), and the song's sound file when only it plays: when the lyrics show again, they go on
+		/// from where the song is by then (by its time). Ends then, or when the play is stopped. (Leaving the
+		/// lyrics for another page while they scroll always lets the play go on.)
 		/// </summary>
 		public bool KeepPlaying { get; set; }
 
@@ -2145,8 +2188,9 @@ namespace Lyrious.UILib.Setlists
 				sounds.PlayingChanged -= OnSoundPlayingChanged;
 			}
 
-			// Left for a while (see KeepPlaying): the play goes on, its sound file too.
-			if (KeepPlaying && scrollTimer.IsEnabled)
+			// Left for another page while playing: the play goes on (its clock, its sound file, the band's play),
+			// and the lyrics go on from where the song is when they show again.
+			if (scrollTimer.IsEnabled)
 			{
 				HoldPlay();
 			}
@@ -3815,6 +3859,8 @@ namespace Lyrious.UILib.Setlists
 		{
 			// The line the song is at, and in whose lyrics, for the editor's caret (taken before the lyrics go).
 			var startLine = ReadingLine();
+			// And where the song is, to be there again when the lyrics show after editing.
+			editPlace = (SongSeconds, ShareDown());
 			var startInMine = rowsAreMine;
 			// Playing on through the editor (see KeepPlaying); else editing stops the play.
 			if (KeepPlaying && scrollTimer.IsEnabled)
