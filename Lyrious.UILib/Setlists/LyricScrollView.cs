@@ -2704,7 +2704,7 @@ namespace Lyrious.UILib.Setlists
 		/// line is in the song: by the song's timeline when it has time or bar marks, else by how far down
 		/// the lyrics it is, matched to the sound file between its start and stop (as the lyrics follow
 		/// it). While a sound file plays it jumps there (the lyrics follow); while the lyrics scroll by
-		/// the clock they go on from the line; stopped, the line goes to the top (below the toolbar), and
+		/// the clock they go on from the line; stopped, the line goes to the middle of the view, and
 		/// the sound file starts there when played. False when there's no line there.
 		/// </summary>
 		/// <param name="at">Where it was clicked, in the lyrics' content.</param>
@@ -2718,8 +2718,9 @@ namespace Lyrious.UILib.Setlists
 			// The line's middle in the scrolled content (zoomed, as the timeline counts it).
 			var lineY = (rowTop.Y + row.Row.Bounds.Height / 2) * zoom;
 			var playing = IsAutoScrolling || SongSoundPlays;
-			// The scroll offset that puts the line where the song is read: the middle while it plays, else just below the toolbar.
-			var offset = Math.Clamp(playing ? OffsetCentering(lineY) : rowTop.Y * zoom + overscroll - RoomForToolbar, 0, MaxOffset(viewer));
+			// The scroll offset that puts the line where the song is read: the middle of the view, playing or
+			// stopped (as far as the lyrics can scroll; stopped, there's no room past their ends).
+			var offset = Math.Clamp(OffsetCentering(lineY), 0, MaxOffset(viewer));
 			double? seconds = IsTimed && Timeline() is { } points ? TimeAt(points, lineY) : null;
 
 			// The sound file's place for the line: its time, else its share of the lyrics (as FollowMedia maps it).
