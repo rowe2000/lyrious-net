@@ -254,7 +254,48 @@ globalThis.lyriousMidi = (() => {
     let access = null;
     // The routing now (MidiRouting.cs): each routed input's listener, to take off when routed anew.
     let routed = [];
+    // Listening (MidiLearning.cs): the program and control changes come in since last taken ("C0 14;B0 00 3F"),
+    // and the inputs listened to.
+    let heard = [];
+    let listened = new Set();
+    let listening = false;
+    let watchingState = false;
+    const onHeard = event => {
+        const data = event.data;
+        if (!data || data.length < 2 || ((data[0] & 0xF0) !== 0xB0 && (data[0] & 0xF0) !== 0xC0)) return;
+        if (heard.length < 1000) heard.push(Array.from(data, b => b.toString(16).padStart(2, "0")).join(" "));
+    };
+    const listenToAll = midi => {
+        for (const input of midi.inputs.values()) {
+            if (listened.has(input)) continue;
+            input.addEventListener("midimessage", onHeard);
+            listened.add(input);
+        }
+    };
     return {
+        // Listens to every input (and those plugged in later) while on; what came in is taken with take.
+        listen: async on => {
+            listening = on;
+            listened.forEach(input => input.removeEventListener("midimessage", onHeard));
+            listened = new Set();
+            heard = [];
+            if (!on || !navigator.requestMIDIAccess) return;
+            access ??= navigator.requestMIDIAccess({ sysex: true });
+            let midi;
+            try { midi = await access; } catch (e) { access = null; return; }
+            if (!listening) return;
+            listenToAll(midi);
+            if (!watchingState) {
+                watchingState = true;
+                midi.addEventListener("statechange", () => { if (listening) listenToAll(midi); });
+            }
+        },
+        // The messages come in since last asked, "C0 14;B0 00 3F" (hex bytes), and forgets them.
+        take: () => {
+            const taken = heard.join(";");
+            heard = [];
+            return taken;
+        },
         // The inputs and outputs, as JSON: {"inputs": [{"name", "id"}, ...], "outputs": [...]} (none without Web
         // MIDI). The browser's id tells ports with the same name apart.
         devices: async () => {
@@ -539,6 +580,9 @@ globalThis.lyriousInstances = (() => {
 // far too small for them), played in the page with an <audio> element. Its playbackRate, with the
 // pitch kept, changes the speed; a pitch shifter in the Web Audio API changes the pitch, without
 // the speed. That needs an AudioWorklet, only in a secure context (https or localhost).
+// The sound goes through the Web Audio API only once its pitch is changed: a phone's browser
+// silences the Web Audio API while the page is in the background, but goes on playing a plain
+// <audio> element (shown as playing media, with the system's controls, see Media Session).
 globalThis.lyriousSounds = (() => {
     // A pitch shifter: two read heads glide through a short delay line, faster (higher) or slower
     // (lower) than it's written, each faded in and out as the other wraps around, so the jumps
@@ -602,8 +646,9 @@ globalThis.lyriousSounds = (() => {
     let speed = 1;
     let pitch = 0;
 
+    // Through the pitch shifter (once, for the element playing): only when the pitch is changed.
     async function connect(element) {
-        if (!canShiftPitch) return;
+        if (!canShiftPitch || source || pitch === 0) return;
         try {
             context ??= new AudioContext();
             shifterReady ??= context.audioWorklet.addModule(URL.createObjectURL(new Blob([shifterCode], { type: "text/javascript" })));
@@ -612,6 +657,7 @@ globalThis.lyriousSounds = (() => {
             shifter ??= new AudioWorkletNode(context, "lyrious-pitch-shifter");
             shifter.connect(context.destination);
             shifter.parameters.get("ratio").value = 2 ** (pitch / 12);
+            if (audio !== element || source) return; // Another started meanwhile.
             source = context.createMediaElementSource(element);
             source.connect(shifter);
         } catch (error) {
@@ -654,7 +700,37 @@ globalThis.lyriousSounds = (() => {
         playingId = null;
         if (url) URL.revokeObjectURL(url);
         url = null;
+        if (navigator.mediaSession) navigator.mediaSession.playbackState = "none";
     }
+
+    // Shown by the system as media playing (the lock screen, the notification): it goes on in the
+    // background, and its pause or stop there stops the sound in the app too.
+    function showAsPlaying() {
+        const session = navigator.mediaSession;
+        if (!session) return;
+        try {
+            session.metadata = new MediaMetadata({
+                title: "Lyrious",
+                artwork: [{ src: "./icons/icon-512.png", sizes: "512x512", type: "image/png" }],
+            });
+            session.playbackState = "playing";
+            const end = () => { stop(); changed(); };
+            session.setActionHandler("pause", end);
+            session.setActionHandler("stop", end);
+            session.setActionHandler("seekto", details => {
+                if (audio && Number.isFinite(audio.duration) && details.seekTime != null) audio.currentTime = details.seekTime;
+            });
+        } catch (error) {
+            console.warn("The system's media controls aren't available:", error);
+        }
+    }
+
+    // Back from the background: the Web Audio API (silenced there by some browsers) goes on.
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && context && context.state !== "running" && source) {
+            context.resume().catch(() => { });
+        }
+    });
 
     return {
         // The bytes are only valid during this call: copied first, stored after.
@@ -728,6 +804,7 @@ globalThis.lyriousSounds = (() => {
             element.onended = () => { if (audio === element) { stop(); changed(); } };
             await connect(element);
             await element.play();
+            showAsPlaying();
             return true;
         },
         stop,
@@ -747,6 +824,8 @@ globalThis.lyriousSounds = (() => {
         setPitch: value => {
             pitch = value;
             shifter?.parameters.get("ratio").setValueAtTime(2 ** (pitch / 12), context.currentTime);
+            // Changed while it plays: through the pitch shifter from now on.
+            if (audio && !source && pitch !== 0) connect(audio);
         },
     };
 })();

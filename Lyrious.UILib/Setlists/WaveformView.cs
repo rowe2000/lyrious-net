@@ -96,12 +96,18 @@ namespace Lyrious.UILib.Setlists
 			{
 				Minimum = 30,
 				Maximum = 300,
+				// Two decimals kept (a tempo found or typed), stepped by a tenth.
 				Increment = 0.1m,
-				FormatString = "0.0",
-				Value = (decimal)Math.Round(canvas.Tempo, 1),
+				FormatString = "0.00",
+				Value = (decimal)Math.Round(canvas.Tempo, 2),
 				Width = 130,
 			};
-			ToolTip.SetTip(tempoBox, L.T("The song's tempo (beats per minute): change it until the bar lines sit on the beats"));
+			ToolTip.SetTip(tempoBox, L.T("The song's tempo (beats per minute): change it until the bar lines sit on the beats. Ctrl-click + or − (or Ctrl and the arrow keys) for steps of 0.01."));
+			// With Ctrl (or ⌘) held, + and − (and the arrow keys) step by a hundredth; else by a tenth.
+			void StepFor(Avalonia.Input.KeyModifiers modifiers)
+				=> tempoBox.Increment = (modifiers & (Avalonia.Input.KeyModifiers.Control | Avalonia.Input.KeyModifiers.Meta)) != 0 ? 0.01m : 0.1m;
+			tempoBox.AddHandler(PointerPressedEvent, (_, e) => StepFor(e.KeyModifiers), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+			tempoBox.AddHandler(KeyDownEvent, (_, e) => StepFor(e.KeyModifiers), Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
 			tempoBox.ValueChanged += (_, _) =>
 			{
 				if (tempoBox.Value is { } value)
@@ -254,7 +260,7 @@ namespace Lyrious.UILib.Setlists
 			var stop = canvas.Stop ?? wave.Seconds;
 			var bars = (stop - canvas.Start) * canvas.Tempo / 60 / beatsPerBar;
 			info.Text = L.T("Start {0} · stop {1} · {2} bpm, {3} beats a bar · about {4} bars", Time(canvas.Start), canvas.Stop is { } s ? Time(s) : L.T("the end"),
-				canvas.Tempo.ToString("0.0", CultureInfo.CurrentCulture), beatsPerBar, Math.Max(0, Math.Round(bars)));
+				canvas.Tempo.ToString("0.0#", CultureInfo.CurrentCulture), beatsPerBar, Math.Max(0, Math.Round(bars)));
 		}
 
 		/// <summary>"1:05.25": minutes, seconds and hundredths.</summary>
@@ -282,7 +288,7 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			canvas.Start = found.Beat;
-			tempoBox.Value = (decimal)Math.Round(found.Tempo, 1);
+			tempoBox.Value = (decimal)Math.Round(found.Tempo, 2);
 			canvas.Tempo = (double)tempoBox.Value;
 			Changed();
 		}

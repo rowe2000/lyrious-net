@@ -323,7 +323,7 @@ namespace Lyrious.UILib.Setlists
 			view.SaveRequested = async (changed, tempo) =>
 			{
 				var links = MediaLinks.Join(MediaLinks.Split(song.MediaLink).Select(other => other == link ? MediaLinks.SoundLink(changed, MaxMediaLinkLength) : other));
-				song = await saveSong(song with { MediaLink = links, Tempo = (float)Math.Round(tempo, 1) });
+				song = await saveSong(song with { MediaLink = links, Tempo = (float)Math.Round(tempo, 2) });
 				SongSaved?.Invoke(song);
 			};
 			view.Closed += () =>
@@ -1160,8 +1160,10 @@ namespace Lyrious.UILib.Setlists
 
 			// (The media player is the app's, over every page: see MediaPlayerLayer.)
 			// The time at the right of the toolbar (also in focus mode, so it shows while playing).
-			var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { titleActions, clock } };
-			Content = PageLayout.SongPage(TitleOf(song), body, InfoText(), toolbar, ShownKey);
+			// The song's tools fold into a "more" button when they'd leave its name too little room; the clock stays.
+			var fold = new ToolFold(titleActions);
+			var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { fold, clock } };
+			Content = PageLayout.SongPage(TitleOf(song), body, InfoText(), toolbar, ShownKey, fold);
 			ShowTitle();
 		}
 
@@ -3760,6 +3762,38 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
+		/// <summary>
+		/// MIDI that came in while learning (see <see cref="MidiLearning"/>): put in the MIDI tag at the start of
+		/// the lyrics (see <see cref="Midi.WithLearned"/>) and saved at once. Not while the editor is open (its
+		/// text would be saved over it), and nothing when it changes nothing.
+		/// </summary>
+		public async Task LearnMidiAsync(IReadOnlyList<byte[]> messages)
+		{
+			if (IsEditing)
+			{
+				return;
+			}
+
+			var lyrics = Midi.WithLearned(song.Lyrics, messages, MidiExpressions);
+			if (lyrics == (song.Lyrics ?? ""))
+			{
+				return;
+			}
+
+			try
+			{
+				// Shown as a change from elsewhere is: a playing song goes on where it is.
+				var saved = await saveSong(song with { Lyrics = lyrics });
+				ShowChangedSong(saved);
+				song = saved;
+				SongSaved?.Invoke(song);
+			}
+			catch (Exception ex)
+			{
+				System.Diagnostics.Debug.WriteLine($"Couldn't save the learned MIDI tag: {ex.Message}");
+			}
+		}
+
 		// This view started a sound playing (in the app): it's stopped when the view goes away.
 		private bool startedSound;
 
@@ -3933,7 +3967,7 @@ namespace Lyrious.UILib.Setlists
 			var key = KeyChoice(song.PlayingKey, NoKey);
 			var originalKey = KeyChoice(song.OriginalKey, NoOriginalKey);
 			var beat = BeatChoice(song.Beat);
-			var tempo = new NumericUpDown { Value = (decimal)Math.Clamp(song.Tempo, 20, 300), Minimum = 20, Maximum = 300, Increment = 1, FormatString = "0", MinWidth = 140 };
+			var tempo = new NumericUpDown { Value = Math.Round((decimal)Math.Clamp(song.Tempo, 20, 300), 2), Minimum = 20, Maximum = 300, Increment = 1, FormatString = "0.##", MinWidth = 140 };
 			// Its tags in brackets dimmed (see LyricsTextBox).
 			var editor = new LyricsTextBox
 			{
@@ -4370,7 +4404,7 @@ namespace Lyrious.UILib.Setlists
 				PlayingKey = KeyOf(key),
 				OriginalKey = KeyOf(originalKey),
 				Beat = BeatOf(beat, song.Beat),
-				Tempo = (float)(tempo.Value ?? (decimal)song.Tempo),
+				Tempo = (float)Math.Round(tempo.Value ?? (decimal)song.Tempo, 2),
 			};
 
 			// The playing key moved by the member's transpose, with the amount, as in the song's header.

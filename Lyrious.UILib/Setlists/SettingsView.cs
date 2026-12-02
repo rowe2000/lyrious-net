@@ -591,6 +591,7 @@ namespace Lyrious.UILib.Setlists
 			FontSize = 20,
 			FontWeight = FontWeight.SemiBold,
 			Margin = new Thickness(0, 12, 0, 0),
+			TextTrimming = TextTrimming.CharacterEllipsis,
 			// Shown while any of its settings is (see ScopeFilter).
 			Tag = SectionMark,
 		};

@@ -236,7 +236,7 @@ namespace Lyrious.UILib.Setlists
 							actions,
 							// The private band's name is fixed; any other band's can be changed by its members.
 							group.IsPrivate
-								? new TextBlock { Text = group.Name, FontSize = 20, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, MinHeight = 40, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 6) }
+								? new TextBlock { Text = group.Name, FontSize = 20, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MinHeight = 40, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 6) }
 								: PageLayout.EditableTitle(group.Name, name => GroupRenameRequested?.Invoke(group, name)),
 						},
 					},

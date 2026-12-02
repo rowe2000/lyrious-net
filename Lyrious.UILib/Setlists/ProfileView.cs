@@ -575,6 +575,7 @@ namespace Lyrious.UILib.Setlists
 			FontSize = 20,
 			FontWeight = FontWeight.SemiBold,
 			Margin = new Thickness(0, 12, 0, 0),
+			TextTrimming = TextTrimming.CharacterEllipsis,
 		};
 
 		private static TextBlock Explanation(string text) => new() { Text = text, Opacity = 0.7, TextWrapping = TextWrapping.Wrap };

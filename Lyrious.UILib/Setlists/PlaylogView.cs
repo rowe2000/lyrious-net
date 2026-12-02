@@ -661,7 +661,7 @@ namespace Lyrious.UILib.Setlists
 			var parts = new List<string>();
 			if (play.Tempo > 0)
 			{
-				parts.Add($"{play.Tempo.ToString("0.#", CultureInfo.InvariantCulture)} bpm");
+				parts.Add($"{play.Tempo.ToString("0.##", CultureInfo.InvariantCulture)} bpm");
 			}
 
 			if (!string.IsNullOrWhiteSpace(play.Key))
@@ -700,6 +700,7 @@ namespace Lyrious.UILib.Setlists
 			FontSize = 20,
 			FontWeight = FontWeight.SemiBold,
 			Margin = new Thickness(0, 16, 0, 0),
+			TextTrimming = TextTrimming.CharacterEllipsis,
 		};
 	}
 }

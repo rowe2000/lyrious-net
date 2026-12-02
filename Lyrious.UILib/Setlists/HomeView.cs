@@ -195,6 +195,9 @@ namespace Lyrious.UILib.Setlists
 			// The member's MIDI routing on this device (while MIDI is on), and its page from the MIDI popup.
 			MidiRouting.Watch();
 			MidiRouting.OpenRequested += OnMidiRoutingRequested;
+			// MIDI tags learned from what comes in (while that's on): into the open song's lyrics.
+			MidiLearning.Watch();
+			MidiLearning.Learned += OnMidiLearned;
 			// The sound files here get their fingerprints (once), to find the same sound added again (see SoundKeeping).
 			if (App.SoundStore is { } soundStore)
 			{
@@ -633,6 +636,7 @@ namespace Lyrious.UILib.Setlists
 			_ = playRecorder?.EndAsync();
 			PlaybackSettings.RecordPlaysChanged -= OnRecordPlaysChanged;
 			MidiRouting.OpenRequested -= OnMidiRoutingRequested;
+			MidiLearning.Learned -= OnMidiLearned;
 			service.MySongSettingChanged -= OnMySongSettingChanged;
 			service.GuestDataMoved -= OnGuestDataMoved;
 			App.AuthService.SiteManagerChanged -= OnSiteManagerChanged;
@@ -1300,6 +1304,15 @@ namespace Lyrious.UILib.Setlists
 
 		/// <summary>The MIDI router asked for (from Settings): on a page of its own; its ✕ goes back.</summary>
 		private void OnMidiRoutingRequested() => page.Content = new MidiRouterView();
+
+		/// <summary>MIDI learned (see <see cref="MidiLearning"/>): into the lyrics of the song open, if one is.</summary>
+		private void OnMidiLearned(IReadOnlyList<byte[]> messages)
+		{
+			if (page.Content is LyricScrollView lyrics)
+			{
+				_ = lyrics.LearnMidiAsync(messages);
+			}
+		}
 
 		/// <summary>Recording turned on or off on this device (or logged in): recording starts, or stops and is kept.</summary>
 		private void OnRecordPlaysChanged()

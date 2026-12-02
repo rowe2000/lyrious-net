@@ -37,7 +37,11 @@ namespace Lyrious.UILib.Setlists
 		/// <param name="place">Which one this is (from 1) of how many, shown between the previous and next buttons, e.g. "1 (12)".</param>
 		public static Control Page(string title, Control content, string? backText = null, Action? back = null, string? subtitle = null, Control? titleAction = null, bool closable = false, string? icon = null,
 			Action? previous = null, Action? next = null, (int Number, int Count)? place = null)
-			=> Page(title, content, HeaderLinks(backText, back, previous, next, place), subtitle, WithClose(titleAction, closable), icon);
+		{
+			// The tools fold into a "more" button when they'd leave the title too little room (see ToolFold); a ✕ stays.
+			var fold = titleAction != null ? new ToolFold(titleAction) : null;
+			return Page(title, content, HeaderLinks(backText, back, previous, next, place), subtitle, WithClose(fold, closable), icon, fold);
+		}
 
 		/// <summary>
 		/// What goes above a page's title: the back link, then the previous and next buttons (icons only,
@@ -138,14 +142,14 @@ namespace Lyrious.UILib.Setlists
 		public static TextBlock? Subtitle(Control page)
 			=> System.Linq.Enumerable.FirstOrDefault(System.Linq.Enumerable.OfType<TextBlock>(page.GetLogicalDescendants()), text => SubtitleTag.Equals(text.Tag));
 
-		private static Control Page(string title, Control content, Control? backLink, string? subtitle = null, Control? titleAction = null, string? icon = null)
+		private static Control Page(string title, Control content, Control? backLink, string? subtitle = null, Control? titleAction = null, string? icon = null, ToolFold? fold = null)
 		{
 			// The whole width of the app (as the song pages), not a narrow column in the middle.
 			var column = new DockPanel { Margin = new Thickness(ColumnMargin), HorizontalAlignment = HorizontalAlignment.Stretch };
 
 			// A header with an icon (a page from the left drawer) has 4px more room below it.
 			var header = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 0, icon != null ? 8 : 4) };
-			var titleText = new TextBlock { Text = title, FontSize = 28, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+			var titleText = Ellipsized(new TextBlock { Text = title, FontSize = 28, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center });
 
 			// As tall as the drawer buttons even without actions, so titles sit at the same height on every page.
 			var firstRow = new DockPanel { MinHeight = DrawerButtonSize };
@@ -163,7 +167,10 @@ namespace Lyrious.UILib.Setlists
 			{
 				var iconPath = AppIcons.Create(icon, 24, 2);
 				iconPath.Margin = new Thickness(0, 0, 12, 0);
-				titled = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { iconPath, titleText }, Tag = TitleTag };
+				iconPath.VerticalAlignment = VerticalAlignment.Center;
+				DockPanel.SetDock(iconPath, Dock.Left);
+				// A dock panel (not a row of its own width), so the title ends in "…" where it doesn't fit.
+				titled = new DockPanel { VerticalAlignment = VerticalAlignment.Center, Children = { iconPath, titleText }, Tag = TitleTag };
 				titleText.Tag = null;
 			}
 
@@ -178,6 +185,15 @@ namespace Lyrious.UILib.Setlists
 			else
 			{
 				firstRow.Children.Add(titled);
+				// Sharing the row with the title: folded when they'd leave it too little room.
+				if (fold != null && titleAction != null)
+				{
+					var iconWidth = icon != null ? 36 : 0;
+					firstRow.LayoutUpdated += (_, _) => fold.Fit(
+						titled.IsVisible && titleText.IsVisible ? ToolFold.NaturalWidth(titleText) + iconWidth : 0,
+						firstRow.Bounds.Width,
+						titleAction.Bounds.Width + titleAction.Margin.Left + titleAction.Margin.Right);
+				}
 			}
 
 			if (!string.IsNullOrEmpty(subtitle))
@@ -205,21 +221,32 @@ namespace Lyrious.UILib.Setlists
 		/// with the drawer buttons in the top corners (both 40 high, centred 24 from the top).
 		/// </summary>
 		/// <param name="key">The song's playing key, shown larger in the details (see <see cref="SetDetailsText"/>).</param>
-		public static Control SongPage(string title, Control content, string? details, Control titleAction, string? key = null)
+		/// <param name="foldTools">The tools in <paramref name="titleAction"/> that fold (see <see cref="ToolFold"/>); none: they don't.</param>
+		public static Control SongPage(string title, Control content, string? details, Control titleAction, string? key = null, ToolFold? foldTools = null)
 		{
-			var titleText = new TextBlock { Text = title, FontSize = 28, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 12, 0) };
-			var titleRow = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { titleText } };
+			var titleText = Ellipsized(new TextBlock { Text = title, FontSize = 28, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 12, 0) });
+			// The details right after the title; a title too long for the line ends in "…", the details staying
+			// (the title's column takes what's left, and the row is only as wide as both).
+			var titleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Children = { titleText } };
 			if (!string.IsNullOrEmpty(details))
 			{
-				// On the title's baseline (the smaller text sits a little less deep below it).
-				var detailsText = new TextBlock { Opacity = 0.7, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 5) };
-				SetDetailsText(detailsText, details, key);
-				titleRow.Children.Add(detailsText);
+				titleRow.Children.Add(DetailsText(details, key));
 			}
 
 			titleAction.VerticalAlignment = VerticalAlignment.Top;
 			DockPanel.SetDock(titleAction, Dock.Right);
 			var header = new DockPanel { Margin = SongHeaderMargin(4), Children = { titleAction, titleRow }, ZIndex = 1 };
+			// The tools fold into a "more" button when they'd leave the title (and its details) too little room
+			// (see ToolFold); not while something else is in the title's place (the editor's name and details).
+			if (foldTools != null)
+			{
+				header.LayoutUpdated += (_, _) => foldTools.Fit(
+					header.Children.Count == 2 && titleRow.IsVisible
+						? ToolFold.NaturalWidth(titleText) + titleRow.Children.Skip(1).Sum(child => child.IsVisible ? child.DesiredSize.Width : 0)
+						: 0,
+					header.Bounds.Width,
+					titleAction.Bounds.Width);
+			}
 			Grid.SetRow(content, 1);
 			var page = new Grid
 			{
@@ -238,7 +265,7 @@ namespace Lyrious.UILib.Setlists
 		/// <param name="key">The song's playing key, shown larger in the details.</param>
 		public static void SetSongTitle(Control songPage, string title, string? details, string? key = null)
 		{
-			if (songPage is not Grid { Children: [DockPanel { Children: [_, WrapPanel { Children: [TextBlock titleText, ..] } titleRow, ..] }, ..] })
+			if (songPage is not Grid { Children: [DockPanel { Children: [_, Grid { Children: [TextBlock titleText, ..] } titleRow, ..] }, ..] })
 			{
 				return;
 			}
@@ -258,10 +285,41 @@ namespace Lyrious.UILib.Setlists
 			}
 			else
 			{
-				var added = new TextBlock { Opacity = 0.7, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 5) };
-				SetDetailsText(added, details, key);
-				titleRow.Children.Add(added);
+				titleRow.Children.Add(DetailsText(details, key));
 			}
+		}
+
+		/// <summary>A song page's details (key, tempo, beat) in the column after its title, on the title's baseline (the smaller text sits a little less deep below it).</summary>
+		private static TextBlock DetailsText(string details, string? key)
+		{
+			var text = new TextBlock { Opacity = 0.7, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 5) };
+			Grid.SetColumn(text, 1);
+			SetDetailsText(text, details, key);
+			return text;
+		}
+
+		/// <summary>
+		/// A heading on one line, ending in "…" where it doesn't fit; then its whole text is its tooltip
+		/// (unless <paramref name="tooltip"/> is false, for one with a tooltip of its own).
+		/// </summary>
+		public static TextBlock Ellipsized(TextBlock text, bool tooltip = true)
+		{
+			text.TextWrapping = TextWrapping.NoWrap;
+			text.TextTrimming = TextTrimming.CharacterEllipsis;
+			if (tooltip)
+			{
+				text.LayoutUpdated += (_, _) =>
+				{
+					var cut = text.TextLayout.TextLines.Any(line => line.HasCollapsed);
+					var tip = cut ? text.Text : null;
+					if (!Equals(ToolTip.GetTip(text), tip))
+					{
+						ToolTip.SetTip(text, tip);
+					}
+				};
+			}
+
+			return text;
 		}
 
 		/// <summary>
@@ -789,7 +847,8 @@ namespace Lyrious.UILib.Setlists
 				Text = text,
 				FontSize = 20,
 				FontWeight = FontWeight.SemiBold,
-				TextWrapping = TextWrapping.Wrap,
+				TextWrapping = TextWrapping.NoWrap,
+				TextTrimming = TextTrimming.CharacterEllipsis,
 				Cursor = new Cursor(StandardCursorType.Ibeam),
 				Background = Brushes.Transparent,
 				// As tall as the tool buttons (and the box), centred on their line, so nothing moves when editing.
@@ -1142,7 +1201,7 @@ namespace Lyrious.UILib.Setlists
 				: "";
 			if (song.Tempo > 0)
 			{
-				parts.Add($"{song.Tempo.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} bpm");
+				parts.Add($"{song.Tempo.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} bpm");
 			}
 
 			if (!string.IsNullOrWhiteSpace(song.Beat))

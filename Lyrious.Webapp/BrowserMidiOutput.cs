@@ -13,8 +13,48 @@ namespace Lyrious.Webapp;
 /// <see cref="IMidiRouter"/>, <c>lyriousMidi.route</c>).
 /// </summary>
 [SupportedOSPlatform("browser")]
-internal sealed partial class BrowserMidiOutput : IMidiOutput, IMidiRequester, IMidiRouter
+internal sealed partial class BrowserMidiOutput : IMidiOutput, IMidiRequester, IMidiRouter, IMidiListener
 {
+    // Listening: each time it's turned on, a new round of taking what came in (the earlier one stops).
+    private int listening;
+
+    /// <summary>Listens to every input (see <c>lyriousMidi.listen</c>), and takes what came in a few times a second.</summary>
+    public void Listen(System.Action<byte[]>? received)
+    {
+        var round = ++listening;
+        _ = ListenAsync(received, round);
+    }
+
+    private async System.Threading.Tasks.Task ListenAsync(System.Action<byte[]>? received, int round)
+    {
+        try
+        {
+            await StartListening(received != null);
+            while (received != null && round == listening)
+            {
+                await System.Threading.Tasks.Task.Delay(200);
+                if (round != listening)
+                {
+                    break;
+                }
+
+                foreach (var message in Take().Split(';', System.StringSplitOptions.RemoveEmptyEntries))
+                {
+                    received(message.Split(' ', System.StringSplitOptions.RemoveEmptyEntries).Select(b => System.Convert.ToByte(b, 16)).ToArray());
+                }
+            }
+        }
+        catch (JSException ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Couldn't listen to MIDI: {ex.Message}");
+        }
+    }
+
+    [JSImport("globalThis.lyriousMidi.listen")]
+    private static partial System.Threading.Tasks.Task StartListening(bool on);
+
+    [JSImport("globalThis.lyriousMidi.take")]
+    private static partial string Take();
     public async System.Threading.Tasks.Task<MidiDevices> GetDevicesAsync()
     {
         try

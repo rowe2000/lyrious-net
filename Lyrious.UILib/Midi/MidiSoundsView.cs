@@ -156,6 +156,16 @@ namespace Lyrious.UILib
 				child.Margin = new Thickness(0, 0, 8, 8);
 			}
 
+			// Learning MIDI tags from what the keyboard sends (see MidiLearning), on this device.
+			var learn = new CheckBox
+			{
+				Content = L.T("Learn MIDI tags from the keyboard"),
+				IsChecked = MidiLearning.Enabled,
+				IsVisible = MidiLearning.Available,
+			};
+			ToolTip.SetTip(learn, L.T("The sound you choose on your keyboard (its bank and program, and the controls your MIDI expressions use) is saved as a MIDI tag at the start of the open song's lyrics, written with your expressions where they fit. On this device."));
+			learn.IsCheckedChanged += (_, _) => MidiLearning.Enabled = learn.IsChecked == true;
+
 			var form = new StackPanel
 			{
 				Spacing = 12,
@@ -167,6 +177,7 @@ namespace Lyrious.UILib
 					SettingsView.Setting(L.T("Keyboard"), L.T("Your Yamaha keyboard. On this device."), model),
 					SettingsView.Setting(L.T("MIDI channel"), L.T("The channel the keyboard receives on (1 unless changed on it). On this device."), channel),
 					tools,
+					learn,
 					status,
 					filter,
 					list,

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Lyrious.UILib;
 using Melanchall.DryWetMidi.Common;
@@ -14,10 +15,19 @@ namespace Lyrious.Desktop;
 /// outputs are looked up at each send, so one plugged in since is used too. Sent in the background,
 /// one batch after the other in the order asked for; an output that fails is skipped. Also routes MIDI
 /// from inputs to outputs (see <see cref="IMidiRouter"/>): each routed input is connected to its outputs,
-/// which get everything that comes in on it.
+/// which get everything that comes in on it. And listens to every input (see <see cref="IMidiListener"/>),
+/// the routed ones through the routing (an input may be opened only once, on Windows).
 /// </summary>
-internal sealed class DesktopMidiOutput : IMidiOutput, IMidiRequester, IMidiRouter
+internal sealed class DesktopMidiOutput : IMidiOutput, IMidiRequester, IMidiRouter, IMidiListener
 {
+    // Listening: who's given what comes in, the inputs opened for it (those not routed), and a look for
+    // inputs plugged in or out every few seconds.
+    private Action<byte[]>? listener;
+    private readonly List<InputDevice> listenedInputs = [];
+    private readonly HashSet<int> routedIndices = [];
+    private System.Threading.Timer? listenWatch;
+    private int listenedCount = -1;
+
     // The routing now: the inputs listened to, their connections, and the outputs held open for them.
     private readonly List<InputDevice> routedInputs = [];
     private readonly List<DevicesConnector> connectors = [];
@@ -66,11 +76,119 @@ internal sealed class DesktopMidiOutput : IMidiOutput, IMidiRequester, IMidiRout
         return ports;
     }
 
+    public void Listen(Action<byte[]>? received)
+    {
+        lock (gate)
+        {
+            listener = received;
+            RestartListening();
+            listenWatch?.Dispose();
+            listenWatch = received == null ? null : new System.Threading.Timer(_ =>
+            {
+                // Inputs plugged in or out: listened to again.
+                try
+                {
+                    if (InputDevice.GetDevicesCount() != Volatile.Read(ref listenedCount))
+                    {
+                        lock (gate)
+                        {
+                            RestartListening();
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"MIDI isn't available: {ex.Message}");
+                }
+            }, null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+        }
+    }
+
+    /// <summary>The inputs not routed opened (again) for listening, while listening (the routed ones are heard through the routing).</summary>
+    private void RestartListening()
+    {
+        foreach (var input in listenedInputs)
+        {
+            try
+            {
+                input.StopEventsListening();
+            }
+            catch (Exception)
+            {
+                // Unplugged meanwhile.
+            }
+
+            input.EventReceived -= OnInputEvent;
+            input.Dispose();
+        }
+
+        listenedInputs.Clear();
+        listenedCount = -1;
+        if (listener == null)
+        {
+            return;
+        }
+
+        try
+        {
+            var count = InputDevice.GetDevicesCount();
+            for (var index = 0; index < count; index++)
+            {
+                if (routedIndices.Contains(index))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var input = InputDevice.GetByIndex(index);
+                    input.EventReceived += OnInputEvent;
+                    input.StartEventsListening();
+                    listenedInputs.Add(input);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Couldn't listen to MIDI input {index}: {ex.Message}");
+                }
+            }
+
+            listenedCount = count;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"MIDI isn't available: {ex.Message}");
+        }
+    }
+
+    /// <summary>A program or control change in on an input: given to the listener (the other messages aren't needed).</summary>
+    private void OnInputEvent(object? sender, MidiEventReceivedEventArgs e)
+    {
+        byte[]? message = e.Event switch
+        {
+            ProgramChangeEvent program => [(byte)(0xC0 | program.Channel), program.ProgramNumber],
+            ControlChangeEvent control => [(byte)(0xB0 | control.Channel), control.ControlNumber, control.ControlValue],
+            _ => null,
+        };
+        if (message != null)
+        {
+            listener?.Invoke(message);
+        }
+    }
+
     public void SetRoutes(IReadOnlyList<MidiRoute> routes)
     {
         lock (gate)
         {
             StopRouting();
+            SetRoutesNow(routes);
+            // The inputs routed now are heard through the routing; the others are opened for listening.
+            RestartListening();
+        }
+    }
+
+    private void SetRoutesNow(IReadOnlyList<MidiRoute> routes)
+    {
+        {
             if (routes.Count == 0)
             {
                 return;
@@ -87,7 +205,8 @@ internal sealed class DesktopMidiOutput : IMidiOutput, IMidiRequester, IMidiRout
             {
                 try
                 {
-                    var input = InputDevice.GetByIndex(inputs.IndexOf(byInput.Key));
+                    var inputIndex = inputs.IndexOf(byInput.Key);
+                    var input = InputDevice.GetByIndex(inputIndex);
                     var targets = new List<IOutputDevice>();
                     foreach (var (_, port) in byInput)
                     {
@@ -118,9 +237,11 @@ internal sealed class DesktopMidiOutput : IMidiOutput, IMidiRequester, IMidiRout
 
                     var connector = new DevicesConnector(input, targets.ToArray());
                     connector.Connect();
+                    input.EventReceived += OnInputEvent;
                     input.StartEventsListening();
                     connectors.Add(connector);
                     routedInputs.Add(input);
+                    routedIndices.Add(inputIndex);
                 }
                 catch (Exception ex)
                 {
@@ -156,6 +277,7 @@ internal sealed class DesktopMidiOutput : IMidiOutput, IMidiRequester, IMidiRout
                 // Unplugged meanwhile.
             }
 
+            input.EventReceived -= OnInputEvent;
             input.Dispose();
         }
 
@@ -166,6 +288,7 @@ internal sealed class DesktopMidiOutput : IMidiOutput, IMidiRequester, IMidiRout
 
         connectors.Clear();
         routedInputs.Clear();
+        routedIndices.Clear();
         routedOutputs.Clear();
     }
 
