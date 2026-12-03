@@ -539,16 +539,16 @@ namespace Lyrious.UILib.Setlists
 		public Func<MySongSetting, Task>? SaveMySetting { get; set; }
 
 		// Whether the band's lyrics are shown rather than the member's own (kept on this device).
-		private const string BandLyricsSettingKey = "showBandLyrics";
+		private const string GroupLyricsSettingKey = "showGroupLyrics";
 
-		private static bool ShowBandLyrics
+		private static bool ShowGroupLyrics
 		{
-			get => App.Settings.Get(BandLyricsSettingKey) == "1";
-			set => App.Settings.Set(BandLyricsSettingKey, value ? "1" : null);
+			get => App.Settings.Get(GroupLyricsSettingKey) == "1";
+			set => App.Settings.Set(GroupLyricsSettingKey, value ? "1" : null);
 		}
 
 		/// <summary>The lyrics shown: the member's own if they have some (and haven't chosen the band's), else the band's.</summary>
-		private string ShownLyrics => mySetting.HasLyrics && !ShowBandLyrics ? mySetting.Lyrics : song.Lyrics;
+		private string ShownLyrics => mySetting.HasLyrics && !ShowGroupLyrics ? mySetting.Lyrics : song.Lyrics;
 
 		/// <summary>The key the chords are shown in: the playing key moved by the member's transpose.</summary>
 		private string ShownKey => KeyMovedBy(mySetting.ActiveTranspose);
@@ -701,7 +701,7 @@ namespace Lyrious.UILib.Setlists
 				var t = mySetting.Transpose;
 				title.Text = capo ? L.T("Capo") : L.T("Transpose");
 				enabled.Content = capo ? L.T("Capo on") : L.T("Transpose on");
-				ToolTip.SetTip(enabled, capo ? L.T("Off, the band's chords show; your capo is kept for later") : L.T("Off, the band's chords show; your transpose is kept for later"));
+				ToolTip.SetTip(enabled, capo ? L.T("Off, the group's chords show; your capo is kept for later") : L.T("Off, the group's chords show; your transpose is kept for later"));
 				ToolTip.SetTip(down, capo ? L.T("Capo a fret lower") : L.T("A semitone lower"));
 				ToolTip.SetTip(up, capo ? L.T("Capo a fret higher") : L.T("A semitone higher"));
 				value.Text = TransposeText(t);
@@ -937,10 +937,10 @@ namespace Lyrious.UILib.Setlists
 					: capo ? L.T("Capo: {0}. Hold to turn it off", TransposeText(t)) : L.T("Transpose: {0}. Hold to turn it off", TransposeText(t)));
 
 			lyricsSourceButton.IsVisible = mySetting.HasLyrics;
-			lyricsSourceButton.Content = ShowBandLyrics ? L.T("The band's") : L.T("Mine");
-			ToolTip.SetTip(lyricsSourceButton, ShowBandLyrics
-				? L.T("Showing the band's lyrics. Click to show yours")
-				: L.T("Showing your own lyrics. Click to show the band's"));
+			lyricsSourceButton.Content = ShowGroupLyrics ? L.T("The group's") : L.T("Mine");
+			ToolTip.SetTip(lyricsSourceButton, ShowGroupLyrics
+				? L.T("Showing the group's lyrics. Click to show yours")
+				: L.T("Showing your own lyrics. Click to show the group's"));
 		}
 
 		/// <summary>
@@ -1131,7 +1131,7 @@ namespace Lyrious.UILib.Setlists
 			lyricsSourceButton = TextButton<Button>(L.T("Mine"));
 			lyricsSourceButton.Click += (_, _) =>
 			{
-				ShowBandLyrics = !ShowBandLyrics;
+				ShowGroupLyrics = !ShowGroupLyrics;
 				ShowLyrics();
 			};
 			lyricsActions = new StackPanel
@@ -2275,7 +2275,7 @@ namespace Lyrious.UILib.Setlists
 				// For Ctrl+click (see MarkBarAsync): the rows, the header's lines in front of the lyrics, and whose lyrics.
 				shownRows = rendered.Rows;
 				headerLines = shown.Replace("\r\n", "\n").Split('\n').Length - lyrics.Replace("\r\n", "\n").Split('\n').Length;
-				rowsAreMine = mySetting.HasLyrics && !ShowBandLyrics;
+				rowsAreMine = mySetting.HasLyrics && !ShowGroupLyrics;
 			}
 			else if (hasLyrics)
 			{
@@ -4026,10 +4026,10 @@ namespace Lyrious.UILib.Setlists
 			// The band's lyrics, the member's own, or (for the band's admins) another member's: several
 			// texts in one box; switching keeps what was typed in each. A version of one's own starts as
 			// a copy of the band's.
-			var bandText = song.Lyrics;
+			var groupText = song.Lyrics;
 			string? myText = mySetting.HasLyrics ? mySetting.Lyrics : null;
 			var canHaveMine = SaveMySetting != null && song.Id != Guid.Empty;
-			var editingMine = canHaveMine && mySetting.HasLyrics && !ShowBandLyrics;
+			var editingMine = canHaveMine && mySetting.HasLyrics && !ShowGroupLyrics;
 			Guid? editingMember = null;
 
 			// The chords are edited as the lyrics show them: in the playing key, moved by the member's own
@@ -4183,7 +4183,7 @@ namespace Lyrious.UILib.Setlists
 			var membersLyrics = new List<MemberLyrics>();
 			var memberTexts = new Dictionary<Guid, string>();
 
-			var bandChoice = new Avalonia.Controls.Primitives.ToggleButton { Content = L.T("The band's lyrics") };
+			var groupChoice = new Avalonia.Controls.Primitives.ToggleButton { Content = L.T("The group's lyrics") };
 			var myChoice = new Avalonia.Controls.Primitives.ToggleButton { Content = L.T("My lyrics") };
 			var memberChoice = new ComboBox { IsVisible = false, MinWidth = 160, MaxDropDownHeight = 320 };
 			var removeMineText = new TextBlock { Text = L.T("Remove my lyrics"), VerticalAlignment = VerticalAlignment.Center };
@@ -4216,9 +4216,9 @@ namespace Lyrious.UILib.Setlists
 			};
 			keepVersion.Click += (_, _) => removeFlyout.Hide();
 			removeMine.Flyout = removeFlyout;
-			ToolTip.SetTip(bandChoice, L.T("The lyrics everyone in the band sees"));
+			ToolTip.SetTip(groupChoice, L.T("The lyrics everyone in the group sees"));
 			ToolTip.SetTip(myChoice, L.T("Your own version of the lyrics, seen only by you"));
-			ToolTip.SetTip(memberChoice, L.T("As the band's admin: see, change or add a member's own lyrics"));
+			ToolTip.SetTip(memberChoice, L.T("As the group's admin: see, change or add a member's own lyrics"));
 			var lyricsChoice = new WrapPanel
 			{
 				Orientation = Orientation.Horizontal,
@@ -4226,7 +4226,7 @@ namespace Lyrious.UILib.Setlists
 				LineSpacing = 6,
 				Margin = new Thickness(0, 0, 0, 8),
 				IsVisible = canHaveMine,
-				Children = { bandChoice, myChoice, memberChoice, removeMine },
+				Children = { groupChoice, myChoice, memberChoice, removeMine },
 			};
 
 			// Set while the member list's selection is set here, not chosen.
@@ -4236,7 +4236,7 @@ namespace Lyrious.UILib.Setlists
 
 			void ShowLyricsChoice()
 			{
-				bandChoice.IsChecked = !editingMine && editingMember == null;
+				groupChoice.IsChecked = !editingMine && editingMember == null;
 				myChoice.IsChecked = editingMine;
 				settingMemberChoice = true;
 				memberChoice.SelectedIndex = editingMember is { } m ? membersLyrics.FindIndex(x => x.MemberId == m) + 1 : 0;
@@ -4244,11 +4244,11 @@ namespace Lyrious.UILib.Setlists
 				removeMine.IsVisible = editingMine || editingMember != null;
 				removeMineText.Text = editingMember is { } member ? L.T("Remove {0}'s lyrics", MemberName(member)) : L.T("Remove my lyrics");
 				removeQuestion.Text = editingMember is { } whose
-					? L.T("Remove {0}'s own lyrics? They see the band's lyrics again once the song is saved.", MemberName(whose))
-					: L.T("Remove your own lyrics? You see the band's lyrics again once the song is saved.");
+					? L.T("Remove {0}'s own lyrics? They see the group's lyrics again once the song is saved.", MemberName(whose))
+					: L.T("Remove your own lyrics? You see the group's lyrics again once the song is saved.");
 				ToolTip.SetTip(removeMine, editingMember is { } who
-					? L.T("{0} sees the band's lyrics again", MemberName(who))
-					: L.T("Show the band's lyrics to you again"));
+					? L.T("{0} sees the group's lyrics again", MemberName(who))
+					: L.T("Show the group's lyrics to you again"));
 			}
 
 			// What's typed is kept with the version it belongs to.
@@ -4264,7 +4264,7 @@ namespace Lyrious.UILib.Setlists
 				}
 				else
 				{
-					bandText = FromBox();
+					groupText = FromBox();
 				}
 			}
 
@@ -4276,15 +4276,15 @@ namespace Lyrious.UILib.Setlists
 					editingMine = mine;
 					editingMember = member;
 					Load(member is { } m
-						? memberTexts.TryGetValue(m, out var theirs) && !string.IsNullOrWhiteSpace(theirs) ? theirs : bandText
-						: mine ? (string.IsNullOrWhiteSpace(myText) ? bandText : myText) : bandText);
+						? memberTexts.TryGetValue(m, out var theirs) && !string.IsNullOrWhiteSpace(theirs) ? theirs : groupText
+						: mine ? (string.IsNullOrWhiteSpace(myText) ? groupText : myText) : groupText);
 					editor.Focus();
 				}
 
 				ShowLyricsChoice();
 			}
 
-			bandChoice.Click += (_, _) => SwitchLyrics(false);
+			groupChoice.Click += (_, _) => SwitchLyrics(false);
 			myChoice.Click += (_, _) => SwitchLyrics(true);
 			memberChoice.SelectionChanged += (_, _) =>
 			{
@@ -4308,7 +4308,7 @@ namespace Lyrious.UILib.Setlists
 
 				editingMine = false;
 				editingMember = null;
-				Load(bandText);
+				Load(groupText);
 				ShowLyricsChoice();
 			};
 			ShowLyricsChoice();
@@ -4433,7 +4433,7 @@ namespace Lyrious.UILib.Setlists
 			tempo.MinWidth = 0;
 			tempo.Width = 72;
 			tempo.ShowButtonSpinner = false;
-			ToolTip.SetTip(key, L.T("Playing key: the key the band plays the song in"));
+			ToolTip.SetTip(key, L.T("Playing key: the key the group plays the song in"));
 			ToolTip.SetTip(originalKey, L.T("Original key: the key the song was written or recorded in"));
 			ToolTip.SetTip(tempo, L.T("Tempo (bpm)"));
 			ToolTip.SetTip(beat, L.T("Beat"));
@@ -4845,13 +4845,13 @@ namespace Lyrious.UILib.Setlists
 				var edited = WithDetails() with
 				{
 					Name = name.Text!.Trim(),
-					Lyrics = bandText,
+					Lyrics = groupText,
 					MediaLink = mediaLink.Trim(),
 					Tags = SongTags.Tidy(tagsBox.Text),
 					Artist = artist.Text?.Trim() ?? "",
 				};
 
-				var inputs = new Control[] { save, cancel, media, name, artist, key, originalKey, tempo, beat, tagsBox, editor, bandChoice, myChoice, memberChoice, removeMine };
+				var inputs = new Control[] { save, cancel, media, name, artist, key, originalKey, tempo, beat, tagsBox, editor, groupChoice, myChoice, memberChoice, removeMine };
 				foreach (var input in inputs)
 				{
 					input.IsEnabled = false;
@@ -4880,7 +4880,7 @@ namespace Lyrious.UILib.Setlists
 					// Their own lyrics: stored if changed (a copy of the band's left as it was isn't a version of their own).
 					if (myText != null && SaveMySetting is { } saveMine)
 					{
-						var mine = string.IsNullOrWhiteSpace(myText) || (!mySetting.HasLyrics && myText == bandText) ? "" : myText;
+						var mine = string.IsNullOrWhiteSpace(myText) || (!mySetting.HasLyrics && myText == groupText) ? "" : myText;
 						if (mine != mySetting.Lyrics)
 						{
 							var changed = mySetting with { Lyrics = mine };
@@ -4899,7 +4899,7 @@ namespace Lyrious.UILib.Setlists
 								continue;
 							}
 
-							var theirs = string.IsNullOrWhiteSpace(typed) || (string.IsNullOrWhiteSpace(member.Lyrics) && typed == bandText) ? "" : typed;
+							var theirs = string.IsNullOrWhiteSpace(typed) || (string.IsNullOrWhiteSpace(member.Lyrics) && typed == groupText) ? "" : typed;
 							if (theirs != member.Lyrics)
 							{
 								await saveTheirs(member.MemberId, theirs);
@@ -4910,7 +4910,7 @@ namespace Lyrious.UILib.Setlists
 					// The lyrics page shows the version just edited (one's own or the band's).
 					if (mySetting.HasLyrics && editingMember == null)
 					{
-						ShowBandLyrics = !editingMine;
+						ShowGroupLyrics = !editingMine;
 					}
 
 					ShowSongHeader();

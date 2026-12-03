@@ -16,8 +16,8 @@ and **original key**. Tab goes from one to the next. Below them is the **lyrics*
 
 ## Your own version of the lyrics
 
-The band's lyrics are shared. You can also keep **your own version** of a song's lyrics, which only
-you see: the editor offers to start yours as a copy of the band's. The **Mine** / **Band** button on
+The group's lyrics are shared. You can also keep **your own version** of a song's lyrics, which only
+you see: the editor offers to start yours as a copy of the group's. The **Mine** / **Group** button on
 the lyrics page switches between them.
 
 ## Chords
@@ -73,9 +73,9 @@ selects it.
 
 `[midi: …]` tags at the start of a song send MIDI when the song is chosen. See [MIDI](12-midi.md).
 
-## The band's lyrics header
+## The group's lyrics header
 
-A band can have a **lyrics header** (Settings › Band settings), shown at the top of every song. The
+A group can have a **lyrics header** (Settings › Group settings), shown at the top of every song. The
 song's details go in with `$songname`, `$artist`, `$key`, `$tempo`, `$beat` and `$tags`; `[$key]` is
 the key as a chord, transposed with the song. For example:
 

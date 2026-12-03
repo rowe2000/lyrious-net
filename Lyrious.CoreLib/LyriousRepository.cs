@@ -398,8 +398,8 @@ public class LyriousRepository(LyriousContext context)
 		if (entity is SongSetting songSetting && (songSetting.Transpose is < SongSetting.MinTranspose or > SongSetting.MaxTranspose || (songSetting.Lyrics?.Length ?? 0) > SongSetting.MaxLyricsLength))
 			return false;
 
-		if (entity is Group midiBand && (!Group.IsValidMidiExpressions(midiBand.MidiExpressions) || !Group.IsValidMidiCommands(midiBand.MidiCommands)
-		                                 || (midiBand.LyricsHeader?.Length ?? 0) > Group.MaxLyricsHeaderLength))
+		if (entity is Group midiGroup && (!Group.IsValidMidiExpressions(midiGroup.MidiExpressions) || !Group.IsValidMidiCommands(midiGroup.MidiCommands)
+		                                 || (midiGroup.LyricsHeader?.Length ?? 0) > Group.MaxLyricsHeaderLength))
 			return false;
 
 		var existing = context.Find<TEntity>(entity.Id);
@@ -414,7 +414,7 @@ public class LyriousRepository(LyriousContext context)
 			// admin of a band they're in.
 			Member stored when entity is Member changed => stored.Id == Me.Id ? CanModify(changed)
 				: IsSiteManager ? CanSiteManagerChangeMember(stored, changed)
-				: CanRenameBandMember(stored, changed),
+				: CanRenameGroupMember(stored, changed),
 			// Whether a band is private never changes; a private band keeps its name and isn't deleted.
 			Group stored when entity is Group changed && (changed.IsPrivate != stored.IsPrivate
 				|| stored.IsPrivate && (changed.Name != stored.Name || changed.Removed)) => false,
@@ -433,7 +433,7 @@ public class LyriousRepository(LyriousContext context)
 	/// them: which band they've joined stays theirs to choose. (The login, email and password aren't
 	/// part of what's stored this way at all.)
 	/// </summary>
-	private bool CanRenameBandMember(Member stored, Member changed)
+	private bool CanRenameGroupMember(Member stored, Member changed)
 	{
 		// An admin changes the name only: not where they are, nor their own settings.
 		if (string.IsNullOrWhiteSpace(changed.Name) || changed.JoinedGroupId != stored.JoinedGroupId || changed.Removed != stored.Removed
@@ -487,7 +487,7 @@ public class LyriousRepository(LyriousContext context)
 	}
 
 	/// <summary>The members of the current member's groups (themselves included), invited ones too.</summary>
-	public Guid[] GetMyBandmateIds()
+	public Guid[] GetMyGroupmateIds()
 	{
 		var groupIds = GetMyGroupIds();
 		return context.Memberships.Where(m => groupIds.Contains(m.GroupId) && !m.Removed).Select(m => m.MemberId).Distinct().ToArray();

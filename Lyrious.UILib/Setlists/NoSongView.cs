@@ -23,9 +23,9 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Raised when the user wants to see the current setlist's songs (in the right drawer).</summary>
 		public event Action? CurrentSetlistRequested;
 
-		/// <param name="band">The band's name.</param>
+		/// <param name="group">The band's name.</param>
 		/// <param name="setlistName">The current setlist's name; null if there's none.</param>
-		public NoSongView(string band, string? setlistName)
+		public NoSongView(string group, string? setlistName)
 		{
 			// A note: a music note in a circle.
 			var icon = new Avalonia.Controls.Shapes.Path
@@ -56,8 +56,8 @@ namespace Lyrious.UILib.Setlists
 					new TextBlock
 					{
 						Text = setlistName == null
-							? L.T("You haven't chosen a song yet. Pick one from {0}'s songbook, or choose a setlist to play from.", band)
-							: L.T("You haven't chosen a song yet. Pick one from the setlist {0}, from another setlist, or from {1}'s songbook.", setlistName, band),
+							? L.T("You haven't chosen a song yet. Pick one from {0}'s songbook, or choose a setlist to play from.", group)
+							: L.T("You haven't chosen a song yet. Pick one from the setlist {0}, from another setlist, or from {1}'s songbook.", setlistName, group),
 						TextWrapping = TextWrapping.Wrap,
 						TextAlignment = TextAlignment.Center,
 						Opacity = 0.8,

@@ -13,7 +13,7 @@ namespace Lyrious.UILib.Login
 		public RegisterViewModel ViewModel { get; }
 
 		public RegisterView(RegisterViewModel viewModel)
-			: base(viewModel, L.T("Create account"), L.T("Join Lyrious to share songs and setlists with your band."), L.T("Create account"), viewModel.RegisterAsync)
+			: base(viewModel, L.T("Create account"), L.T("Join Lyrious to share songs and setlists with your group."), L.T("Create account"), viewModel.RegisterAsync)
 		{
 			ViewModel = viewModel;
 			AddField(L.T("Username"), () => viewModel.UserName, value => viewModel.UserName = value);

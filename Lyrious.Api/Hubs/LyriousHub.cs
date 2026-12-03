@@ -98,7 +98,7 @@ public class LyriousHub(LyriousRepository repo, HubConnectionRegistry registry) 
 	public Guid[] GetConnectedMembers()
 	{
 		repo.SetIdentity(Context.User?.Identity);
-		return repo.GetMyBandmateIds().Where(id => registry.IsConnected(id.ToString())).ToArray();
+		return repo.GetMyGroupmateIds().Where(id => registry.IsConnected(id.ToString())).ToArray();
 	}
 
 	/// <summary>

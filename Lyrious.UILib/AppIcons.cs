@@ -39,7 +39,7 @@ namespace Lyrious.UILib
 			return string.Join(" ", PathData.Matches(reader.ReadToEnd()).Select(match => match.Groups[1].Value.Trim()));
 		});
 
-		public static string Band => Load("band");
+		public static string Group => Load("group");
 		public static string Setlist => Load("setlist");
 		public static string Songbook => Load("songbook");
 		public static string FindOnline => Load("find-online");

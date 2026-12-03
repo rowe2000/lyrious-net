@@ -10,13 +10,13 @@ namespace Lyrious.UILib
 	/// </summary>
 	public static class MidiSettings
 	{
-		/// <summary>The member's MIDI expressions; the band's (<paramref name="bandJson"/>) while they have none of their own.</summary>
-		public static IReadOnlyList<MidiExpression> Expressions(string? bandJson)
-			=> Midi.ExpressionsFromJson(App.Settings.Get(SettingKeys.MidiExpressions) is { } own ? own : bandJson);
+		/// <summary>The member's MIDI expressions; the band's (<paramref name="groupJson"/>) while they have none of their own.</summary>
+		public static IReadOnlyList<MidiExpression> Expressions(string? groupJson)
+			=> Midi.ExpressionsFromJson(App.Settings.Get(SettingKeys.MidiExpressions) is { } own ? own : groupJson);
 
-		/// <summary>The member's MIDI commands for every song; the band's (<paramref name="bandJson"/>) while they have none of their own.</summary>
-		public static MidiSongCommands Commands(string? bandJson)
-			=> Midi.SongCommandsFromJson(App.Settings.Get(SettingKeys.MidiCommands) is { } own ? own : bandJson);
+		/// <summary>The member's MIDI commands for every song; the band's (<paramref name="groupJson"/>) while they have none of their own.</summary>
+		public static MidiSongCommands Commands(string? groupJson)
+			=> Midi.SongCommandsFromJson(App.Settings.Get(SettingKeys.MidiCommands) is { } own ? own : groupJson);
 
 		/// <summary>Saves the member's MIDI expressions (kept with the user).</summary>
 		public static void SaveExpressions(IReadOnlyList<MidiExpression> expressions)

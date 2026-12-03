@@ -56,8 +56,8 @@ namespace Lyrious.UILib.Setlists
 		private static int Rank(GroupMember member) => member.Connected ? member.Joined ? 0 : 1 : member.Joined ? 2 : 3;
 
 		private static string Tip(GroupMember member) => member.Connected
-			? member.Joined ? L.T("{0}: playing with the band now", member.Name) : L.T("{0}: online, not with the band right now", member.Name)
-			: member.Joined ? L.T("{0}: with the band, offline", member.Name) : L.T("{0}: offline", member.Name);
+			? member.Joined ? L.T("{0}: playing with the group now", member.Name) : L.T("{0}: online, not with the group right now", member.Name)
+			: member.Joined ? L.T("{0}: with the group, offline", member.Name) : L.T("{0}: offline", member.Name);
 
 		private static Control Badge(string text, string tip, int rank)
 		{

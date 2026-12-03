@@ -51,7 +51,7 @@ namespace Lyrious.UILib.Setlists
 		private static string PinIcon => AppIcons.Load("pin");
 
 		private readonly ISetlistService service;
-		private readonly TextBlock groupName = new() { Text = L.T("Choose a band"), FontSize = 18, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+		private readonly TextBlock groupName = new() { Text = L.T("Choose a group"), FontSize = 18, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
 		private readonly TextBlock setlistTitle = new() { Text = L.T("Setlist"), FontSize = 20, FontWeight = FontWeight.Bold, TextTrimming = TextTrimming.CharacterEllipsis, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center };
 		private readonly ContentControl setlistDrawerBody = new();
 		private readonly TextBlock currentSetlistName = new() { Text = L.T("Choose a setlist"), FontSize = 18, FontWeight = FontWeight.Normal, FontStyle = FontStyle.Italic, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -109,7 +109,7 @@ namespace Lyrious.UILib.Setlists
 		/// Band sync (the globe in the play toolbar): follow the joined band's current song, setlist and
 		/// play/stop, and send this member's. Off, the member picks songs and plays on their own.
 		/// </summary>
-		private bool bandSync = PlaybackSettings.BandSync;
+		private bool groupSync = PlaybackSettings.GroupSync;
 
 		// The current setlist's songs, for the next song in the playback toolbar.
 		private IReadOnlyList<SetlistEntry> playbackEntries = [];
@@ -174,7 +174,7 @@ namespace Lyrious.UILib.Setlists
 			// Without an account (or before logging in) there's no band to follow.
 			if (user.IsGuest || user.NeedsLogin)
 			{
-				bandSync = false;
+				groupSync = false;
 			}
 
 			this.openSettings = openSettings;
@@ -210,7 +210,7 @@ namespace Lyrious.UILib.Setlists
 			findSongButton.Click += (_, _) => OpenInternetSearch();
 			playlogButton = DrawerItem(L.T("Sessions"));
 			playlogButton.IsEnabled = false;
-			chooseGroupButton = DrawerPicker(L.T("Band"), groupName, L.T("Choose a band"));
+			chooseGroupButton = DrawerPicker(L.T("Group"), groupName, L.T("Choose a group"));
 
 			var menuButton = IconButton(MenuIcon, L.T("Open menu"));
 			menuButton.HorizontalAlignment = HorizontalAlignment.Left;
@@ -313,37 +313,37 @@ namespace Lyrious.UILib.Setlists
 				popup.Closed += (_, _) => window?.RemoveHandler(KeyDownEvent, OnEscape);
 				popup.ShowAt(button);
 			};
-			playbackBar.SetBandSync(bandSync);
+			playbackBar.SetGroupSync(groupSync);
 			// Longclick on the globe: band sync on, with this member's setlist and song sent to the band.
-			playbackBar.BandSyncSendRequested += () =>
+			playbackBar.GroupSyncSendRequested += () =>
 			{
 				if (user.IsGuest || user.NeedsLogin)
 				{
-					AskToLogIn(playbackBar.BandSyncButton, BandSyncNeedsLogin);
+					AskToLogIn(playbackBar.GroupSyncButton, GroupSyncNeedsLogin);
 					return;
 				}
 
-				bandSync = true;
-				PlaybackSettings.BandSync = true;
-				playbackBar.SetBandSync(true);
+				groupSync = true;
+				PlaybackSettings.GroupSync = true;
+				playbackBar.SetGroupSync(true);
 				pendingFollow = null; // This member's values win: nothing of the band's waits to apply.
 				pendingCatchUp = false;
-				_ = SendToBandAsync();
+				_ = SendToGroupAsync();
 			};
-			playbackBar.BandSyncToggled += on =>
+			playbackBar.GroupSyncToggled += on =>
 			{
 				if (on && (user.IsGuest || user.NeedsLogin))
 				{
-					playbackBar.SetBandSync(false);
-					AskToLogIn(playbackBar.BandSyncButton, BandSyncNeedsLogin);
+					playbackBar.SetGroupSync(false);
+					AskToLogIn(playbackBar.GroupSyncButton, GroupSyncNeedsLogin);
 					return;
 				}
 
-				bandSync = on;
-				PlaybackSettings.BandSync = on;
+				groupSync = on;
+				PlaybackSettings.GroupSync = on;
 				if (on)
 				{
-					_ = CatchUpWithBandAsync();
+					_ = CatchUpWithGroupAsync();
 				}
 				else
 				{
@@ -405,7 +405,7 @@ namespace Lyrious.UILib.Setlists
 			// linked to the band's songbook songs their names fit (see LinkDroppedSounds).
 			LinkDroppedSounds(
 				this,
-				async () => currentGroup is { } band ? await service.GetSongbookSongsAsync(band.Id) : [],
+				async () => currentGroup is { } group ? await service.GetSongbookSongsAsync(group.Id) : [],
 				() => currentGroup?.Name ?? "",
 				() =>
 				{
@@ -675,7 +675,7 @@ namespace Lyrious.UILib.Setlists
 		/// ones picked here while it was off. First what this device knows (at once), then again after
 		/// fetching the server's latest, in case the band moved on meanwhile.
 		/// </summary>
-		private async Task CatchUpWithBandAsync()
+		private async Task CatchUpWithGroupAsync()
 		{
 			try
 			{
@@ -685,7 +685,7 @@ namespace Lyrious.UILib.Setlists
 				}
 
 				await service.SyncNowAsync();
-				if (bandSync && await service.GetCurrentGroupAsync() is { } latest)
+				if (groupSync && await service.GetCurrentGroupAsync() is { } latest)
 				{
 					await FollowGroupAsync(latest, catchUp: true);
 				}
@@ -700,11 +700,11 @@ namespace Lyrious.UILib.Setlists
 		/// Band sync turned on with a longclick: this member's current setlist and song become the
 		/// band's (the other members that follow switch to them), and so does play/stop on the lyrics page.
 		/// </summary>
-		private async Task SendToBandAsync()
+		private async Task SendToGroupAsync()
 		{
 			if (currentGroup is not { } group || currentSetlist is not { } setlist)
 			{
-				ShowNotice(L.T("Band sync on; no setlist picked here to send"));
+				ShowNotice(L.T("Group sync on; no setlist picked here to send"));
 				return;
 			}
 
@@ -713,12 +713,12 @@ namespace Lyrious.UILib.Setlists
 				if (currentEntryId is { } entryId && await service.GetEntryAsync(entryId) is { } entry)
 				{
 					await service.SelectSongAsync(group.Id, entry);
-					ShowNotice(L.T("Sent to the band: {0}", entry.Song.Name));
+					ShowNotice(L.T("Sent to the group: {0}", entry.Song.Name));
 				}
 				else
 				{
 					await service.SelectSetlistAsync(group.Id, setlist.Id);
-					ShowNotice(L.T("Sent to the band: {0}", setlist.Name));
+					ShowNotice(L.T("Sent to the group: {0}", setlist.Name));
 				}
 
 				if (page.Content is LyricScrollView lyrics)
@@ -728,13 +728,13 @@ namespace Lyrious.UILib.Setlists
 			}
 			catch (Exception ex)
 			{
-				ShowNotice(L.T("Couldn't send to the band: {0}", ex.Message));
+				ShowNotice(L.T("Couldn't send to the group: {0}", ex.Message));
 			}
 		}
 
 		private async Task SendPlaybackAsync(bool playing)
 		{
-			if (!bandSync)
+			if (!groupSync)
 			{
 				return;
 			}
@@ -745,8 +745,8 @@ namespace Lyrious.UILib.Setlists
 				// current song first, so the others open it before it plays.
 				if (playing && currentGroup is { } group && currentSongId is { } songId && currentEntryId == null)
 				{
-					var bandSetlist = currentSetlist?.Id ?? group.CurrentSetlistId;
-					await service.SelectOutsideSongAsync(group.Id, bandSetlist, songId);
+					var groupSetlist = currentSetlist?.Id ?? group.CurrentSetlistId;
+					await service.SelectOutsideSongAsync(group.Id, groupSetlist, songId);
 				}
 
 				// Where in the song first: the others go there, then start or stop.
@@ -762,7 +762,7 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>With band sync on, tells the others where in the song the lyrics shown here are (see <see cref="LyricScrollView.PlayPosition"/>).</summary>
 		private async Task SendPlaybackPositionAsync()
 		{
-			if (!bandSync || page.Content is not LyricScrollView { IsEditing: false, PlayPosition: { } position })
+			if (!groupSync || page.Content is not LyricScrollView { IsEditing: false, PlayPosition: { } position })
 			{
 				return;
 			}
@@ -844,7 +844,7 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>The Site manager page (every band and member), for a member logged in elevated.</summary>
 		private void OpenSiteManager()
 		{
-			page.Content = new SiteManagerView(service, ShowBandMembersInlineAsync, ShowBandSettingsAsync, user.UserName);
+			page.Content = new SiteManagerView(service, ShowGroupMembersInlineAsync, ShowGroupSettingsAsync, user.UserName);
 		}
 
 		// Ctrl/⌘+M asked for the Site manager page before logging in elevated: it opens once they have.
@@ -1364,13 +1364,13 @@ namespace Lyrious.UILib.Setlists
 
 		// While the band's song from outside its setlist is being opened here (see FollowOutsideSongAsync):
 		// a play or stop and a place in the song that came meanwhile, applied once it shows.
-		private bool openingBandSong;
+		private bool openingGroupSong;
 		private (Guid GroupId, bool Playing)? heldPlayback;
 		private (Guid GroupId, double Position)? heldPosition;
 
 		private void OnPlaybackChanged(Guid groupId, bool playing) => Dispatcher.UIThread.Post(() =>
 		{
-			if (openingBandSong)
+			if (openingGroupSong)
 			{
 				heldPlayback = (groupId, playing);
 				return;
@@ -1379,7 +1379,7 @@ namespace Lyrious.UILib.Setlists
 			// Only with band sync on, for the joined band, on its lyrics page (not while editing). Focus
 			// mode follows, as when pressing play/pause here. Not sent on, so it doesn't bounce back and forth.
 			// Not when the member chose not to follow play and stop (Settings → Band sync).
-			if (bandSync && PlaybackSettings.FollowPlayback && currentGroup?.Id == groupId && page.Content is LyricScrollView { IsEditing: false } lyrics)
+			if (groupSync && PlaybackSettings.FollowPlayback && currentGroup?.Id == groupId && page.Content is LyricScrollView { IsEditing: false } lyrics)
 			{
 				lyrics.SetAutoScroll(playing);
 			}
@@ -1392,13 +1392,13 @@ namespace Lyrious.UILib.Setlists
 		/// </summary>
 		private void OnPlaybackPositionChanged(Guid groupId, double position) => Dispatcher.UIThread.Post(() =>
 		{
-			if (openingBandSong)
+			if (openingGroupSong)
 			{
 				heldPosition = (groupId, position);
 				return;
 			}
 
-			if (bandSync && PlaybackSettings.FollowPosition && currentGroup?.Id == groupId && page.Content is LyricScrollView { IsEditing: false } lyrics)
+			if (groupSync && PlaybackSettings.FollowPosition && currentGroup?.Id == groupId && page.Content is LyricScrollView { IsEditing: false } lyrics)
 			{
 				lyrics.GoToPlayPosition(position);
 			}
@@ -1407,9 +1407,9 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>A bandmate came online or went offline: the band page (if showing) shows it.</summary>
 		private void OnMemberConnectionChanged(Guid memberId, bool connected) => Dispatcher.UIThread.Post(() =>
 		{
-			if (page.Content is GroupsView bands)
+			if (page.Content is GroupsView groups)
 			{
-				_ = RunAsync(() => ShowGroupsAsync(bands.SelectedGroupId, replace: true));
+				_ = RunAsync(() => ShowGroupsAsync(groups.SelectedGroupId, replace: true));
 			}
 
 			_ = ShowPresentMembersAsync();
@@ -1457,7 +1457,7 @@ namespace Lyrious.UILib.Setlists
 		private int presentMembersLoad;
 
 		// The current band's members, in the menu drawer's header (see ShowPresentMembersAsync).
-		private readonly MemberBadges bandMembers = new() { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 4, 0) };
+		private readonly MemberBadges groupMembers = new() { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 4, 0) };
 
 		/// <summary>
 		/// Shows, in the menu drawer's header, the current band's members (this member too) by their
@@ -1483,7 +1483,7 @@ namespace Lyrious.UILib.Setlists
 			// A newer one is on its way.
 			if (load == presentMembersLoad)
 			{
-				bandMembers.Show(shown);
+				groupMembers.Show(shown);
 			}
 		}
 
@@ -1513,7 +1513,7 @@ namespace Lyrious.UILib.Setlists
 				LyricsHeader.Current = group.LyricsHeader;
 			}
 
-			if (bandSync)
+			if (groupSync)
 			{
 				_ = FollowGroupAsync(group);
 			}
@@ -1553,7 +1553,7 @@ namespace Lyrious.UILib.Setlists
 					return;
 				}
 
-				await FollowOutsideSongAsync(group, outside, followSetlist && group.CurrentSetlistId is { } bandSetlist && bandSetlist != currentSetlist?.Id);
+				await FollowOutsideSongAsync(group, outside, followSetlist && group.CurrentSetlistId is { } groupSetlist && groupSetlist != currentSetlist?.Id);
 				return;
 			}
 			var setlistChanged = followSetlist && (catchUp
@@ -1649,7 +1649,7 @@ namespace Lyrious.UILib.Setlists
 		/// </summary>
 		private async Task FollowOutsideSongAsync(GroupSummary group, Guid songId, bool setlistChanged)
 		{
-			openingBandSong = true;
+			openingGroupSong = true;
 			try
 			{
 				var song = (await service.GetSongbookSongsAsync(group.Id)).FirstOrDefault(s => s.Id == songId);
@@ -1681,7 +1681,7 @@ namespace Lyrious.UILib.Setlists
 			}
 			finally
 			{
-				openingBandSong = false;
+				openingGroupSong = false;
 				// What came meanwhile, now that the song shows.
 				if (heldPosition is { } position)
 				{
@@ -1964,7 +1964,7 @@ namespace Lyrious.UILib.Setlists
 			item.Content = new DockPanel { Children = { icon, content } };
 		}
 
-		/// <summary>A sub item in the menu: its text, what a click on it does, and whether it's the current one (highlighted).</summary>
+		/// <summary>A sub item in the menu: its text, what a click on it does, and whether it's the current one (highlighted, with the play icon).</summary>
 		/// <param name="OpenTwice">What a double-click (or a longclick) does instead of <paramref name="Open"/>; null when it has none.</param>
 		/// <param name="Tip">Its tooltip, if any.</param>
 		/// <param name="Content">What it shows instead of its text.</param>
@@ -2116,6 +2116,15 @@ namespace Lyrious.UILib.Setlists
 			if (sub.IsCurrent)
 			{
 				button.Classes.Add("accent");
+				// The sign of the current one, as in the lists; no taller than the text, so the row is as high as the others.
+				var icon = PageLayout.PlayIcon();
+				icon.Margin = new Thickness(8, -2, 0, -2);
+				DockPanel.SetDock(icon, Dock.Right);
+				var content = (Control)button.Content;
+				button.Content = null;
+				button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+				content.VerticalAlignment = VerticalAlignment.Center;
+				button.Content = new DockPanel { Children = { icon, content } };
 			}
 
 			ToolTip.SetTip(button, sub.Tip);
@@ -2151,7 +2160,7 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>The menu's bands: a click on one shows it on the band page, a double-click joins it.</summary>
-		private async Task<IReadOnlyList<DrawerSub>> BandSubItemsAsync()
+		private async Task<IReadOnlyList<DrawerSub>> GroupSubItemsAsync()
 		{
 			if (user.IsGuest)
 			{
@@ -2162,7 +2171,7 @@ namespace Lyrious.UILib.Setlists
 			return groups
 				.Select(group => new DrawerSub(
 					group.Name,
-					() => ShowBandFromDrawer(group),
+					() => ShowGroupFromDrawer(group),
 					group.Id == currentGroup?.Id,
 					OpenTwice: () => JoinFromDrawer(group),
 					Tip: L.T("Click to show it, double-click to join it")))
@@ -2170,7 +2179,7 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>Shows a band picked in the menu on the band page, without joining it.</summary>
-		private void ShowBandFromDrawer(GroupSummary group)
+		private void ShowGroupFromDrawer(GroupSummary group)
 		{
 			OpenFromDrawer();
 			_ = RunAsync(() => ShowGroupsAsync(group.Id));
@@ -2204,13 +2213,13 @@ namespace Lyrious.UILib.Setlists
 					return;
 				}
 
-				await JoinBandAsync(group);
+				await JoinGroupAsync(group);
 			});
 		}
 
 		/// <summary>Joins a band (accepting an invitation to it), which becomes the current one, and says so in a short message.</summary>
 		/// <param name="showPage">Opens the band's current song; else the page shown stays.</param>
-		private async Task JoinBandAsync(GroupSummary group, bool showPage = true)
+		private async Task JoinGroupAsync(GroupSummary group, bool showPage = true)
 		{
 			await service.SelectGroupAsync(group.Id);
 			await OpenStartPageAsync(showPage);
@@ -2262,7 +2271,7 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Makes a setlist the current one, to play from: the right drawer and the band follow.</summary>
 		private async Task PlaySetlistAsync(GroupSummary group, SetlistSummary setlist)
 		{
-			if (bandSync)
+			if (groupSync)
 			{
 				await service.SelectSetlistAsync(group.Id, setlist.Id);
 			}
@@ -2284,10 +2293,13 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
-		/// <summary>The menu's songbooks: the private one and the joined band's; none without a band joined.</summary>
+		/// <summary>The songbook played as the setlist now (its id is its band's); null when none is.</summary>
+		private Guid? PlayingSongbookId => currentSetlist is { } setlist && IsSongbookSetlist(setlist) ? setlist.GroupId : null;
+
+		/// <summary>The menu's songbooks: the private one and the joined band's (the one played as the setlist is marked); none without a band joined.</summary>
 		private async Task<IReadOnlyList<DrawerSub>> SongbookSubItemsAsync()
 			=> (await SongbookChoicesAsync())
-				.Select(songbook => new DrawerSub(songbook.IsPrivate ? L.T("Private") : songbook.Name, () => OpenSongbookFromDrawer(songbook)))
+				.Select(songbook => new DrawerSub(songbook.IsPrivate ? L.T("Private") : songbook.Name, () => OpenSongbookFromDrawer(songbook), songbook.Id == PlayingSongbookId))
 				.ToList();
 
 		/// <summary>Opens a band's songbook (or the private one) from the menu.</summary>
@@ -2386,7 +2398,7 @@ namespace Lyrious.UILib.Setlists
 		{
 			var setlist = await service.ShowSongbookAsSetlistAsync(group.Id, songs.Select(song => song.Id).ToList());
 			var entries = await service.GetEntriesAsync(setlist.Id);
-			if (bandSync)
+			if (groupSync)
 			{
 				await service.SelectSetlistAsync(group.Id, setlist.Id);
 			}
@@ -2486,7 +2498,7 @@ namespace Lyrious.UILib.Setlists
 			{
 				if (user.IsGuest)
 				{
-					AskToLogIn(profile, L.T("You're using Lyrious without an account, so your songs and setlists are kept on this device only. Log in, or create an account, to have them on all your devices and use bands; they come along into your account."));
+					AskToLogIn(profile, L.T("You're using Lyrious without an account, so your songs and setlists are kept on this device only. Log in, or create an account, to have them on all your devices and use groups; they come along into your account."));
 					return;
 				}
 
@@ -2509,7 +2521,7 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			// An icon before each item's text (before its chevron is added).
-			WithDrawerIcon(chooseGroupButton, AppIcons.Band);
+			WithDrawerIcon(chooseGroupButton, AppIcons.Group);
 			WithDrawerIcon(chooseSetlistButton, AppIcons.Setlist);
 			WithDrawerIcon(chooseSongButton, AppIcons.Songbook);
 			WithDrawerIcon(playlogButton, AppIcons.Playlog);
@@ -2522,12 +2534,12 @@ namespace Lyrious.UILib.Setlists
 				{
 					// The drawer's buttons (✕ and pin) at the left, 4px above the first item (the panel's spacing);
 					// the band's members at the right, coloured by whether they're with the band now.
-					new DockPanel { Children = { buttons, bandMembers } },
-					DrawerGroup(chooseGroupButton, BandSubItemsAsync, () =>
+					new DockPanel { Children = { buttons, groupMembers } },
+					DrawerGroup(chooseGroupButton, GroupSubItemsAsync, () =>
 					{
 						if (user.IsGuest)
 						{
-							AskToLogIn(chooseGroupButton, L.T("With an account you can make bands, invite the others and share songs and setlists with them. Log in to use bands."));
+							AskToLogIn(chooseGroupButton, L.T("With an account you can make groups, invite the others and share songs and setlists with them. Log in to use groups."));
 						}
 						else
 						{
@@ -2631,7 +2643,7 @@ namespace Lyrious.UILib.Setlists
 				{
 					if (user.IsGuest)
 					{
-						AskToLogIn(soundFiles, L.T("Sound files are kept on the server, so the whole band has them. Log in to use sound files."));
+						AskToLogIn(soundFiles, L.T("Sound files are kept on the server, so the whole group has them. Log in to use sound files."));
 						return;
 					}
 
@@ -3305,7 +3317,7 @@ namespace Lyrious.UILib.Setlists
 				var setlists = (await service.GetSetlistsAsync(group.Id)).Where(setlist => !IsSongbookSetlist(setlist)).ToList();
 				if (setlists.Count == 0)
 				{
-					menu.Items.Add(new MenuItem { Header = L.T("The band has no setlists yet."), IsEnabled = false });
+					menu.Items.Add(new MenuItem { Header = L.T("The group has no setlists yet."), IsEnabled = false });
 				}
 
 				foreach (var setlist in setlists)
@@ -3373,7 +3385,7 @@ namespace Lyrious.UILib.Setlists
 		private async Task ChooseSetlistAsync(GroupSummary group, SetlistSummary setlist)
 		{
 			var entries = await service.GetEntriesAsync(setlist.Id);
-			if (bandSync)
+			if (groupSync)
 			{
 				await service.SelectSetlistAsync(group.Id, setlist.Id);
 			}
@@ -4098,10 +4110,10 @@ namespace Lyrious.UILib.Setlists
 			var anythingNew = lastVisit == null || invitations.Count > 0 || changes is { Count: > 0 } || ReleaseNotes.Since(lastVisit).Count > 0;
 			if (anythingNew)
 			{
-				var view = new OnboardingView(user.DisplayName, lastVisit, changes, invitations, async band =>
+				var view = new OnboardingView(user.DisplayName, lastVisit, changes, invitations, async group =>
 				{
 					// Joining accepts the invitation; the band becomes the current one (the menu follows).
-					await JoinBandAsync(band, showPage: false);
+					await JoinGroupAsync(group, showPage: false);
 				});
 				view.Continued += GoBack;
 				page.Content = view;
@@ -4122,15 +4134,15 @@ namespace Lyrious.UILib.Setlists
 			// A band's start page begins a new history: ✕ never leads back into another band's pages.
 			history.Clear();
 			var start = await StartPage.DetermineAsync(service);
-			groupName.Text = start.Group?.Name ?? L.T("Choose a band");
+			groupName.Text = start.Group?.Name ?? L.T("Choose a group");
 			// The private band's name in italics (it's not a band as such); a band's in bold.
 			var isPrivate = start.Group?.IsPrivate == true;
 			groupName.FontWeight = isPrivate ? FontWeight.Normal : FontWeight.SemiBold;
 			groupName.FontStyle = isPrivate ? FontStyle.Italic : FontStyle.Normal;
 			// Another band: the recording so far is kept as the last band's session, and a new one begins for this band.
-			var bandChanged = currentGroup is { } before && before.Id != start.Group?.Id;
+			var groupChanged = currentGroup is { } before && before.Id != start.Group?.Id;
 			currentGroup = start.Group;
-			if (bandChanged)
+			if (groupChanged)
 			{
 				_ = RestartRecordingAsync();
 			}
@@ -4180,14 +4192,14 @@ namespace Lyrious.UILib.Setlists
 						SetCurrentSetlist(songSetlist);
 					}
 
-					openingBandSong = true;
+					openingGroupSong = true;
 					try
 					{
 						ShowSongbookLyrics(start.Group!, start.Song!);
 					}
 					finally
 					{
-						openingBandSong = false;
+						openingGroupSong = false;
 					}
 
 					break;
@@ -4203,8 +4215,8 @@ namespace Lyrious.UILib.Setlists
 				default:
 					// Offline with no copy on this device yet, nothing can be shown: say why.
 					ShowMessage(service.Status is { Online: false, LastSynced: null }
-						? L.T("You're offline, and this device has no copy of your bands yet. Connect to the server once to sync, then the app works offline too.")
-						: L.T("You're not a member of a band yet. Ask a band admin to invite you."));
+						? L.T("You're offline, and this device has no copy of your groups yet. Connect to the server once to sync, then the app works offline too.")
+						: L.T("You're not a member of a group yet. Ask a group admin to invite you."));
 					break;
 			}
 
@@ -4216,13 +4228,13 @@ namespace Lyrious.UILib.Setlists
 		private async Task ShowGroupsAsync() => await ShowGroupsAsync(null);
 
 		/// <param name="replace">Updates the band page in place (✕ doesn't go back to the old one).</param>
-		/// <param name="singleBand">Only the selected band (e.g. from the Site manager page): no list of bands above it.</param>
-		private async Task ShowGroupsAsync(Guid? selectedGroupId, bool replace = false, bool singleBand = false)
+		/// <param name="singleGroup">Only the selected band (e.g. from the Site manager page): no list of bands above it.</param>
+		private async Task ShowGroupsAsync(Guid? selectedGroupId, bool replace = false, bool singleGroup = false)
 		{
 			var groups = await service.GetGroupsAsync();
 			var members = await service.GetGroupMembersAsync();
-			var single = singleBand && selectedGroupId != null;
-			var view = GroupsPage(groups, members, selectedGroupId, single, embedded: false, id => ShowGroupsAsync(id, replace: true, singleBand: single && id != null), RunAsync);
+			var single = singleGroup && selectedGroupId != null;
+			var view = GroupsPage(groups, members, selectedGroupId, single, embedded: false, id => ShowGroupsAsync(id, replace: true, singleGroup: single && id != null), RunAsync);
 			ShowPage(view, replace);
 		}
 
@@ -4230,12 +4242,12 @@ namespace Lyrious.UILib.Setlists
 		/// The band's members (their rows, roles and inviting) inside <paramref name="host"/>, e.g. a band
 		/// on the Site manager page; changes there show in it again (and errors as a notice).
 		/// </summary>
-		private async Task ShowBandMembersInlineAsync(Guid bandId, ContentControl host)
+		private async Task ShowGroupMembersInlineAsync(Guid groupId, ContentControl host)
 		{
 			var groups = await service.GetGroupsAsync();
-			if (groups.All(group => group.Id != bandId))
+			if (groups.All(group => group.Id != groupId))
 			{
-				host.Content = new TextBlock { Text = L.T("The band is gone."), Opacity = 0.7 };
+				host.Content = new TextBlock { Text = L.T("The group is gone."), Opacity = 0.7 };
 				return;
 			}
 
@@ -4252,19 +4264,19 @@ namespace Lyrious.UILib.Setlists
 				}
 			}
 
-			host.Content = GroupsPage(groups, members, bandId, singleBand: true, embedded: true, _ => ShowBandMembersInlineAsync(bandId, host), RunInline);
+			host.Content = GroupsPage(groups, members, groupId, singleGroup: true, embedded: true, _ => ShowGroupMembersInlineAsync(groupId, host), RunInline);
 		}
 
 		/// <summary>The band page (or, <paramref name="embedded"/>, a band's members alone), its changes made through the service.</summary>
 		/// <param name="refresh">Shows it again after a change, with that band (none: the band was deleted).</param>
 		/// <param name="run">Runs a change (with its progress and errors shown as the place it's in wants).</param>
-		private GroupsView GroupsPage(IReadOnlyList<GroupSummary> groups, IReadOnlyDictionary<Guid, IReadOnlyList<GroupMember>> members, Guid? selectedGroupId, bool singleBand, bool embedded, Func<Guid?, Task> refresh, Func<Func<Task>, Task> run)
+		private GroupsView GroupsPage(IReadOnlyList<GroupSummary> groups, IReadOnlyDictionary<Guid, IReadOnlyList<GroupMember>> members, Guid? selectedGroupId, bool singleGroup, bool embedded, Func<Guid?, Task> refresh, Func<Func<Task>, Task> run)
 		{
-			var view = new GroupsView(groups, members, currentGroup?.Id, selectedGroupId, singleBand, embedded);
+			var view = new GroupsView(groups, members, currentGroup?.Id, selectedGroupId, singleGroup, embedded);
 			// Choosing a band changes the current one but stays in the band list, now with that band highlighted.
 			view.GroupSelected += group => _ = run(async () =>
 			{
-				await JoinBandAsync(group, showPage: false);
+				await JoinGroupAsync(group, showPage: false);
 				await refresh(group.Id);
 			});
 			view.MemberRoleChangeRequested += (group, member, role) => _ = run(async () =>
@@ -4355,7 +4367,7 @@ namespace Lyrious.UILib.Setlists
 			view.GroupCreateRequested += name => _ = run(async () =>
 			{
 				var group = await service.CreateGroupAsync(name);
-				await JoinBandAsync(group);
+				await JoinGroupAsync(group);
 			});
 			return view;
 		}
@@ -4737,9 +4749,7 @@ namespace Lyrious.UILib.Setlists
 		private async Task ShowSongsAsync(GroupSummary group, bool replace = false)
 		{
 			var songs = await service.GetSongbookSongsAsync(group.Id);
-			// The songbook played as the setlist (its id is its band's), for the note on its button.
-			var playing = currentSetlist is { } shownSetlist && IsSongbookSetlist(shownSetlist) ? shownSetlist.GroupId : (Guid?)null;
-			var view = new SongsView(group, songs, currentSongId, await SongbookChoicesAsync(), playing);
+			var view = new SongsView(group, songs, currentSongId, await SongbookChoicesAsync(), PlayingSongbookId);
 			// Importing a SongbookPro backup into it (on a page of its own), and clearing it: then the
 			// songbook again, updated, with what happened as a notice.
 			view.ImportRequested += () => page.Content = new ImportView(group.Name, async (anchor, options) =>
@@ -5039,8 +5049,8 @@ namespace Lyrious.UILib.Setlists
 			view.LoadUsedTags = async () => SongTags.AllOf(await service.GetSongbookSongsAsync(groupId));
 			try
 			{
-				var band = (await service.GetGroupsAsync()).FirstOrDefault(g => g.Id == groupId);
-				view.MidiExpressions = MidiSettings.Expressions(band?.MidiExpressions);
+				var group = (await service.GetGroupsAsync()).FirstOrDefault(g => g.Id == groupId);
+				view.MidiExpressions = MidiSettings.Expressions(group?.MidiExpressions);
 			}
 			catch (Exception ex)
 			{
@@ -5079,9 +5089,9 @@ namespace Lyrious.UILib.Setlists
 			var commands = MidiSongCommands.None;
 			try
 			{
-				var band = (await service.GetGroupsAsync()).FirstOrDefault(g => g.Id == groupId);
-				expressions = MidiSettings.Expressions(band?.MidiExpressions);
-				commands = MidiSettings.Commands(band?.MidiCommands);
+				var group = (await service.GetGroupsAsync()).FirstOrDefault(g => g.Id == groupId);
+				expressions = MidiSettings.Expressions(group?.MidiExpressions);
+				commands = MidiSettings.Commands(group?.MidiCommands);
 			}
 			catch (Exception ex)
 			{
@@ -6194,9 +6204,9 @@ namespace Lyrious.UILib.Setlists
 			{
 				// The band settings are made once the band (and the member's role in it) is read: an empty
 				// place for them until then.
-				var bandSettings = new ContentControl();
-				view = new SettingsView(group.Name, bandSettings, group.MidiExpressions, group.MidiCommands, memberName.Text);
-				_ = ShowBandSettingsAsync(group.Id, bandSettings);
+				var groupSettings = new ContentControl();
+				view = new SettingsView(group.Name, groupSettings, group.MidiExpressions, group.MidiCommands, memberName.Text);
+				_ = ShowGroupSettingsAsync(group.Id, groupSettings);
 			}
 
 			if (toCapo)
@@ -6221,19 +6231,19 @@ namespace Lyrious.UILib.Setlists
 		/// The band's settings (its MIDI for every song), saved with the band so they're the same for all
 		/// its members; its admins change them, the others see them.
 		/// </summary>
-		private async Task ShowBandSettingsAsync(Guid groupId, ContentControl place)
+		private async Task ShowGroupSettingsAsync(Guid groupId, ContentControl place)
 		{
 			try
 			{
-				var band = (await service.GetGroupsAsync()).FirstOrDefault(g => g.Id == groupId);
+				var group = (await service.GetGroupsAsync()).FirstOrDefault(g => g.Id == groupId);
 				var members = await service.GetGroupMembersAsync();
 				var me = members.TryGetValue(groupId, out var list) ? list.FirstOrDefault(member => member.IsMe) : null;
-				var canEdit = me?.Role == GroupRole.Admin || (App.AuthService.IsSiteManager && band is { IsPrivate: false });
+				var canEdit = me?.Role == GroupRole.Admin || (App.AuthService.IsSiteManager && group is { IsPrivate: false });
 
 				// Stopping at the end of the lyrics goes on to the next song: on unless the band turned it off.
 				var nextOnStop = new ToggleSwitch
 				{
-					IsChecked = band?.NextSongOnStopAtEnd != false,
+					IsChecked = group?.NextSongOnStopAtEnd != false,
 					OnContent = L.T("On"),
 					OffContent = L.T("Off"),
 					IsEnabled = canEdit,
@@ -6252,7 +6262,7 @@ namespace Lyrious.UILib.Setlists
 					}
 					catch (Exception ex)
 					{
-						ShowNotice(L.T("Couldn't save the band settings. {0}", ex.Message));
+						ShowNotice(L.T("Couldn't save the group settings. {0}", ex.Message));
 					}
 				};
 
@@ -6264,9 +6274,9 @@ namespace Lyrious.UILib.Setlists
 						SettingsView.Setting(
 							L.T("Next song when stopping at the end"),
 							L.T("When the lyrics have scrolled all the way to the bottom, pressing stop also goes on to the next song in the setlist.")
-							+ (canEdit ? "" : L.T(" Only the band's admins change it.")),
+							+ (canEdit ? "" : L.T(" Only the group's admins change it.")),
 							nextOnStop),
-						new LyricsHeaderSection(band?.LyricsHeader, canEdit, async header =>
+						new LyricsHeaderSection(group?.LyricsHeader, canEdit, async header =>
 						{
 							await service.SetLyricsHeaderAsync(groupId, header);
 							// Shown at once on this device (the other members get it with the band).
@@ -6281,7 +6291,7 @@ namespace Lyrious.UILib.Setlists
 			}
 			catch (Exception ex)
 			{
-				place.Content = new TextBlock { Text = L.T("Couldn't read the band settings. {0}", ex.Message), TextWrapping = TextWrapping.Wrap };
+				place.Content = new TextBlock { Text = L.T("Couldn't read the group settings. {0}", ex.Message), TextWrapping = TextWrapping.Wrap };
 			}
 		}
 
@@ -6411,9 +6421,9 @@ namespace Lyrious.UILib.Setlists
 				var imported = await SongbookProImport.ImportDatabaseAsync(service, database, options);
 				RefreshSetlistDrawer(reload: true);
 				var lines = new List<string> { ImportResultText(imported.Private, L.T("your private songbook")) };
-				foreach (var (band, created, bandResult) in imported.Bands)
+				foreach (var (importedGroup, created, groupResult) in imported.Groups)
 				{
-					lines.Add((created ? L.T("New band {0}: ", band) : "") + ImportResultText(bandResult, band));
+					lines.Add((created ? L.T("New group {0}: ", importedGroup) : "") + ImportResultText(groupResult, importedGroup));
 				}
 
 				return string.Join("\n", lines);
@@ -6523,9 +6533,9 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>What using the last member's data before logging in means, for the popup asking to log in.</summary>
-		private static string NotLoggedInYet => L.T("You're using your songs and setlists kept on this device, but you're not logged in yet: changes wait here. Log in to sync them and to use the band live.");
+		private static string NotLoggedInYet => L.T("You're using your songs and setlists kept on this device, but you're not logged in yet: changes wait here. Log in to sync them and to use the group live.");
 
-		private static string BandSyncNeedsLogin => L.T("Band sync lets the band follow your setlist, song and scrolling live. Log in to use it.");
+		private static string GroupSyncNeedsLogin => L.T("Group sync lets the group follow your setlist, song and scrolling live. Log in to use it.");
 
 		/// <summary>
 		/// Something that needs an account, wanted without one: a popup at <paramref name="anchor"/>
@@ -6718,7 +6728,7 @@ namespace Lyrious.UILib.Setlists
 						L.T("No song in {0} fits the name", name()),
 						pageTitle: L.T("Link sound files"),
 						// "Add song": a new song in the band's songbook, named from the file.
-						addSong: currentGroup is { } band ? (songName, artist) => AddSongForSoundAsync(band.Id, songName, artist) : null);
+						addSong: currentGroup is { } group ? (songName, artist) => AddSongForSoundAsync(group.Id, songName, artist) : null);
 					proposals.Cancelled += GoBack;
 					proposals.Linked += (linked, problems, replaced) => _ = RunAsync(async () =>
 					{
@@ -6802,9 +6812,9 @@ namespace Lyrious.UILib.Setlists
 					return;
 				}
 
-				if (previous is GroupsView bands && bands.CurrentGroupId != currentGroup?.Id)
+				if (previous is GroupsView groups && groups.CurrentGroupId != currentGroup?.Id)
 				{
-					_ = RunAsync(() => ShowGroupsAsync(bands.SelectedGroupId, replace: true));
+					_ = RunAsync(() => ShowGroupsAsync(groups.SelectedGroupId, replace: true));
 					return;
 				}
 
@@ -6958,7 +6968,7 @@ namespace Lyrious.UILib.Setlists
 		/// </summary>
 		private async Task SaveOutsideSongSelectionAsync(GroupSummary group, Guid songId)
 		{
-			if (!bandSync || openingBandSong || currentGroup?.Id != group.Id)
+			if (!groupSync || openingGroupSong || currentGroup?.Id != group.Id)
 			{
 				return;
 			}
@@ -6976,7 +6986,7 @@ namespace Lyrious.UILib.Setlists
 		private async Task SaveSongSelectionAsync(GroupSummary group, SetlistEntry entry)
 		{
 			// Band sync off: the band's current song stays as it is.
-			if (!bandSync)
+			if (!groupSync)
 			{
 				return; // The band's current song stays as it is.
 			}

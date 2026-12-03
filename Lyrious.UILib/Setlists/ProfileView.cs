@@ -521,7 +521,7 @@ namespace Lyrious.UILib.Setlists
 					Children =
 					{
 						new TextBlock { Text = L.T("Log in as site manager"), FontWeight = FontWeight.SemiBold },
-						new TextBlock { Text = L.T("Your password again, for the rights to manage every band and member."), TextWrapping = TextWrapping.Wrap, MaxWidth = 260, Opacity = 0.75 },
+						new TextBlock { Text = L.T("Your password again, for the rights to manage every group and member."), TextWrapping = TextWrapping.Wrap, MaxWidth = 260, Opacity = 0.75 },
 						password,
 						logIn,
 						problem,

@@ -185,7 +185,7 @@ public class MemberController(LyriousRepository repo, IEmailSender emailSender, 
 		Repo.SetIdentity(User.Identity);
 		if (!Repo.IsAdminOf(model.GroupId) || Repo.Get<Group>([model.GroupId]).FirstOrDefault() is not { } group)
 		{
-			return StatusCode(StatusCodes.Status403Forbidden, "Only the band's admins can invite.");
+			return StatusCode(StatusCodes.Status403Forbidden, "Only the group's admins can invite.");
 		}
 
 		var email = model.Email.Trim();
@@ -206,13 +206,13 @@ public class MemberController(LyriousRepository repo, IEmailSender emailSender, 
 
 		// In the inviter's language: the best guess for someone who has no account (and no language) yet.
 		var language = AccountTexts.LanguageOf(Repo.Me);
-		var inviter = !string.IsNullOrWhiteSpace(Repo.Me?.Name) ? Repo.Me.Name : Repo.Me?.UserName ?? AccountTexts.T(language, "A band admin");
+		var inviter = !string.IsNullOrWhiteSpace(Repo.Me?.Name) ? Repo.Me.Name : Repo.Me?.UserName ?? AccountTexts.T(language, "A group admin");
 		// Where the caller reached the API is where the web app is, too.
 		var appUrl = $"{Request.Scheme}://{Request.Host}{Request.PathBase}/";
 		await emailSender.SendAsync(
 			email,
 			AccountTexts.T(language, "{0} invites you to {1} on Lyrious", inviter, group.Name),
-			AccountTexts.T(language, "Hi,\n\n{0} invites you to the band {1} on Lyrious, where the band keeps its setlists and lyrics.\n\nTo join, create an account at {2} with this email address ({3}), and tell {0} that you have: they can then add you to the band.\n\nIf you don't know who this is from, you can ignore this email.", inviter, group.Name, appUrl, email),
+			AccountTexts.T(language, "Hi,\n\n{0} invites you to the group {1} on Lyrious, where the group keeps its setlists and lyrics.\n\nTo join, create an account at {2} with this email address ({3}), and tell {0} that you have: they can then add you to the group.\n\nIf you don't know who this is from, you can ignore this email.", inviter, group.Name, appUrl, email),
 			cancellationToken);
 		return Ok();
 	}

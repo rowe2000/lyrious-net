@@ -490,12 +490,12 @@ namespace Lyrious.UILib.Setlists
 			foreach (var songbook in songbooks)
 			{
 				Control name = new TextBlock { Text = songbook.Name, FontSize = 16, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-				// The songbook played as the setlist (see the setlist tool) has the note of the current one.
+				// The songbook played as the setlist (see the setlist tool) has the play icon of the current one.
 				if (songbook.Id == playingSongbookId)
 				{
-					var note = PageLayout.CurrentCheck(L.T("Played as the setlist"));
-					note.Margin = new Avalonia.Thickness(8, -2, 0, -2);
-					name = new DockPanel { Children = { note, name } };
+					var icon = PageLayout.CurrentCheck(L.T("Played as the setlist"));
+					icon.Margin = new Avalonia.Thickness(8, -2, 0, -2);
+					name = new DockPanel { Children = { icon, name } };
 				}
 
 				var button = new Button

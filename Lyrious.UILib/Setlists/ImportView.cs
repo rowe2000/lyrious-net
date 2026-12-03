@@ -13,9 +13,9 @@ namespace Lyrious.UILib.Setlists
 	/// </summary>
 	public sealed class ImportView : UserControl
 	{
-		/// <param name="bandName">The band imported into, under the title.</param>
+		/// <param name="groupName">The band imported into, under the title.</param>
 		/// <param name="import">Picks the backup and imports it so; what happened (null: nothing picked).</param>
-		public ImportView(string bandName, Func<Control, SongbookProImportOptions, Task<string?>> import)
+		public ImportView(string groupName, Func<Control, SongbookProImportOptions, Task<string?>> import)
 		{
 			var form = SettingsView.ImportSetting(import);
 			form.MaxWidth = 640;
@@ -24,7 +24,7 @@ namespace Lyrious.UILib.Setlists
 			Content = PageLayout.Page(
 				L.T("Import SongbookPro backup"),
 				new ScrollViewer { Content = form, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled },
-				subtitle: bandName,
+				subtitle: groupName,
 				closable: true,
 				icon: AppIcons.Songbook);
 		}

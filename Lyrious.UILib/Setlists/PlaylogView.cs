@@ -383,7 +383,7 @@ namespace Lyrious.UILib.Setlists
 			if (part is { } recording && App.SoundStore is { } sounds)
 			{
 				// (Not on this device: a download button first; the play still fetches it if it's gone meanwhile.)
-				player = new SoundItemPlayer(sounds, recording.Id, L.T("Play the band's recording of it"),
+				player = new SoundItemPlayer(sounds, recording.Id, L.T("Play the group's recording of it"),
 					async () =>
 					{
 						// The session's row with this recording, so it shows where the song is (see ShowRecordingInRow).

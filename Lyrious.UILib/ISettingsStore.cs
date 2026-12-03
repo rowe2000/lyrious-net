@@ -31,19 +31,19 @@ namespace Lyrious.UILib
 		public const string Host = "host";
 
 		/// <summary>"false" stops following and sending the band's song, setlist and play/stop (on by default).</summary>
-		public const string BandSync = "band-sync";
+		public const string GroupSync = "group-sync";
 
 		/// <summary>"false": band sync doesn't change this member's current setlist (on unless turned off; kept with the user).</summary>
-		public const string BandSyncSetlist = "band-sync-setlist";
+		public const string GroupSyncSetlist = "group-sync-setlist";
 
 		/// <summary>"false": band sync doesn't change this member's current song (on unless turned off; kept with the user).</summary>
-		public const string BandSyncSong = "band-sync-song";
+		public const string GroupSyncSong = "group-sync-song";
 
 		/// <summary>"false": band sync doesn't start or stop this member's lyrics (on unless turned off; kept with the user).</summary>
-		public const string BandSyncPlayback = "band-sync-playback";
+		public const string GroupSyncPlayback = "group-sync-playback";
 
 		/// <summary>"false": band sync doesn't move this member's lyrics to where the others are in the song (on unless turned off; kept with the user).</summary>
-		public const string BandSyncPosition = "band-sync-position";
+		public const string GroupSyncPosition = "group-sync-position";
 
 		/// <summary>The artists typed for the SongbookPro import whose songs get their name as a tag (see SongbookProImportOptions.TaggedArtists); kept on this device.</summary>
 		public const string ImportTaggedArtists = "import-tagged-artists";

@@ -147,7 +147,7 @@ namespace Lyrious.UILib.Setlists
 				}
 
 				// Another band's song, another day, or a full file: a session (or part) of its own, in a file of its own.
-				if (session is { } current && (current.GroupId is { } band && band != groupId || current.Started.Date != DateTime.Today || current.Output.Length >= FullSize))
+				if (session is { } current && (current.GroupId is { } group && group != groupId || current.Started.Date != DateTime.Today || current.Output.Length >= FullSize))
 				{
 					ended = current;
 					session = NewSession();
@@ -195,7 +195,7 @@ namespace Lyrious.UILib.Setlists
 				}
 
 				// Another band's song: a session of its own, in a file of its own.
-				if (current.GroupId is { } band && band != groupId)
+				if (current.GroupId is { } group && group != groupId)
 				{
 					ended = current;
 					session = NewSession();
@@ -299,12 +299,12 @@ namespace Lyrious.UILib.Setlists
 			TimeSpan length;
 			lock (file)
 			{
-				if (file.GroupId is not { } band || file.SongId is not { } song)
+				if (file.GroupId is not { } group || file.SongId is not { } song)
 				{
 					return false;
 				}
 
-				groupId = band;
+				groupId = group;
 				songId = song;
 				if (final && !file.Finished)
 				{

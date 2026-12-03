@@ -115,9 +115,9 @@ namespace Lyrious.UILib.Setlists
 			var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
 			if (!isCurrent)
 			{
-				// "♩ Play": makes it the band's current setlist, to play from. The note of the current one (as
+				// "Play": makes it the band's current setlist, to play from. The play icon of the current one (as
 				// on the current setlist's row), in the button's text colour.
-				var playIcon = PageLayout.Note();
+				var playIcon = PageLayout.PlayIcon();
 				playIcon.Margin = new Thickness(-4, -4, 4, -4);
 				var makeCurrent = new Button
 				{
@@ -127,7 +127,7 @@ namespace Lyrious.UILib.Setlists
 					Height = 40,
 					VerticalContentAlignment = VerticalAlignment.Center,
 				};
-				ToolTip.SetTip(makeCurrent, L.T("Make this the band's current setlist, to play"));
+				ToolTip.SetTip(makeCurrent, L.T("Make this the group's current setlist, to play"));
 				makeCurrent.Click += (_, _) => SetlistMadeCurrent?.Invoke(setlist);
 				actions.Children.Add(makeCurrent);
 			}

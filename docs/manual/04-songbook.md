@@ -1,6 +1,6 @@
 # The songbook
 
-The **songbook** holds all the band's songs. Open it from the menu.
+The **songbook** holds all the group's songs. Open it from the menu.
 
 ## The song list
 
@@ -42,14 +42,14 @@ You can also drop sound files on the songbook to link them to its songs by their
 ## Just play them
 
 **Just play them** in the songbook's menu plays the checked songs (or the ones listed) without making
-a setlist. With band sync on, the band follows them too. They aren't listed with your setlists or in
+a setlist. With group sync on, the group follows them too. They aren't listed with your setlists or in
 Sessions.
 
 ## Tags
 
 Tags group songs, e.g. by style, by singer or by set. Type them in the song editor; they're tidied and
 spelled as the songbook already has them. When importing from SongbookPro, you can name "artists"
-(e.g. the band's singers) whose songs get the name as a tag instead.
+(e.g. the group's singers) whose songs get the name as a tag instead.
 
 ## Shortcuts
 

@@ -16,12 +16,12 @@ namespace Lyrious.UILib.Setlists
 	/// <summary>The app's settings, kept on this device (<see cref="App.Settings"/>). Changes apply at once.</summary>
 	public sealed class SettingsView : UserControl
 	{
-		/// <param name="bandName">The current band's name, for its settings' heading. None (no band): no band settings.</param>
-		/// <param name="bandSettings">The current band's settings (saved with the band, the same for all its members), shown under "Band settings".</param>
-		/// <param name="bandMidiExpressions">The band's MIDI expressions as bands kept them, which count until the member saves their own.</param>
-		/// <param name="bandMidiCommands">The band's MIDI commands as bands kept them, which count until the member saves their own.</param>
+		/// <param name="groupName">The current band's name, for its settings' heading. None (no band): no band settings.</param>
+		/// <param name="groupSettings">The current band's settings (saved with the band, the same for all its members), shown under "Band settings".</param>
+		/// <param name="groupMidiExpressions">The band's MIDI expressions as bands kept them, which count until the member saves their own.</param>
+		/// <param name="groupMidiCommands">The band's MIDI commands as bands kept them, which count until the member saves their own.</param>
 		/// <param name="memberName">The logged-in member's name, for the User check box's tooltip.</param>
-		public SettingsView(string? bandName = null, Control? bandSettings = null, string? bandMidiExpressions = null, string? bandMidiCommands = null, string? memberName = null)
+		public SettingsView(string? groupName = null, Control? groupSettings = null, string? groupMidiExpressions = null, string? groupMidiCommands = null, string? memberName = null)
 		{
 			var capoMode = new ToggleSwitch
 			{
@@ -102,8 +102,8 @@ namespace Lyrious.UILib.Setlists
 			};
 
 			// What band sync (the band icon in the play toolbar) changes here when another member changes it.
-			var bandSyncSection = Section(L.T("Band sync"));
-			ToolTip.SetTip(bandSyncSection, Explained(L.T("With band sync on (the band icon in the play toolbar), what follows the band when another member changes it. What you change is still sent to the band. Yours on all your devices.")));
+			var groupSyncSection = Section(L.T("Group sync"));
+			ToolTip.SetTip(groupSyncSection, Explained(L.T("With group sync on (the group icon in the play toolbar), what follows the group when another member changes it. What you change is still sent to the group. Yours on all your devices.")));
 
 			// A switch for one of them, saved as soon as it's changed.
 			ToggleSwitch FollowSwitch(Func<bool> get, Action<bool> set)
@@ -159,14 +159,14 @@ namespace Lyrious.UILib.Setlists
 						L.T("Bar counter"),
 						L.T("Shows in the play toolbar which bar and beat the song is at (e.g. 12.3), by its tempo and beats per bar: from where it is for songs with time or bar marks, else counted from play. Yours on all your devices."),
 						barCounter)),
-					bandSyncSection,
+					groupSyncSection,
 					Scoped(SettingScope.User, Setting(
-						L.T("Follow the band's setlist"),
-						L.T("When another member picks the band's setlist, yours changes to it too. Yours on all your devices."),
+						L.T("Follow the group's setlist"),
+						L.T("When another member picks the group's setlist, yours changes to it too. Yours on all your devices."),
 						FollowSwitch(() => PlaybackSettings.FollowSetlist, on => PlaybackSettings.FollowSetlist = on))),
 					Scoped(SettingScope.User, Setting(
-						L.T("Follow the band's song"),
-						L.T("When another member picks the band's song, yours changes to it too (in your setlist, or the band's if you follow that). Yours on all your devices."),
+						L.T("Follow the group's song"),
+						L.T("When another member picks the group's song, yours changes to it too (in your setlist, or the group's if you follow that). Yours on all your devices."),
 						FollowSwitch(() => PlaybackSettings.FollowSong, on => PlaybackSettings.FollowSong = on))),
 					Scoped(SettingScope.User, Setting(
 						L.T("Follow play and stop"),
@@ -181,7 +181,7 @@ namespace Lyrious.UILib.Setlists
 					colorsSection,
 					ColorSetting(
 						L.T("Highlight"),
-						L.T("The current song, setlist and band, the selected row's outline, and the main buttons."),
+						L.T("The current song, setlist and group, the selected row's outline, and the main buttons."),
 						() => ColorSettings.Highlight,
 						color => ColorSettings.Highlight = color,
 						L.T("Theme purple"),
@@ -219,12 +219,12 @@ namespace Lyrious.UILib.Setlists
 
 			// The current band's settings: saved with the band, not on this device. (Importing into its
 			// songbook and clearing it are on the songbook page.)
-			if (bandName != null && bandSettings != null)
+			if (groupName != null && groupSettings != null)
 			{
-				var bandSection = Section(L.T("Band settings · {0}", bandName));
-				ToolTip.SetTip(bandSection, Explained(L.T("Saved with the band: the same for all its members.")));
-				form.Children.Add(bandSection);
-				form.Children.Add(Scoped(SettingScope.Band, bandSettings));
+				var groupSection = Section(L.T("Group settings · {0}", groupName));
+				ToolTip.SetTip(groupSection, Explained(L.T("Saved with the group: the same for all its members.")));
+				form.Children.Add(groupSection);
+				form.Children.Add(Scoped(SettingScope.Group, groupSettings));
 			}
 
 			// Where the app can be full screen (desktop, most browsers): after the chord grid button.
@@ -246,7 +246,7 @@ namespace Lyrious.UILib.Setlists
 			{
 				var recordingAt = form.Children.IndexOf(colorsSection);
 				var recordingSection = Section(L.T("Recording"));
-				ToolTip.SetTip(recordingSection, Explained(L.T("Recording the band as it plays, on this device.")));
+				ToolTip.SetTip(recordingSection, Explained(L.T("Recording the group as it plays, on this device.")));
 				var recordingSettings = RecordingSettings();
 				recordingSettings.IsVisible = PlaybackSettings.RecordPlays;
 				var recordPlays = new ToggleSwitch { IsChecked = PlaybackSettings.RecordPlays, OnContent = L.T("On"), OffContent = L.T("Off") };
@@ -258,14 +258,14 @@ namespace Lyrious.UILib.Setlists
 				form.Children.Insert(recordingAt, recordingSection);
 				form.Children.Insert(recordingAt + 1, Scoped(SettingScope.Device, Setting(
 					L.T("Record sessions"),
-					L.T("Records the band from this device's sound input (two channels) from logging in until logging out, in one OGG file for the session, kept in Sound files and on the server for the band's other devices. Each song played points to its place in the recording (from play until it stops), so Sessions plays it from there. A recording without any song played in it isn't kept. The first time, the device may ask to allow the microphone. On this device."),
+					L.T("Records the group from this device's sound input (two channels) from logging in until logging out, in one OGG file for the session, kept in Sound files and on the server for the group's other devices. Each song played points to its place in the recording (from play until it stops), so Sessions plays it from there. A recording without any song played in it isn't kept. The first time, the device may ask to allow the microphone. On this device."),
 					recordPlays)));
 				// (In a panel of its own: the filter above shows and hides the rows of the form itself.)
 				form.Children.Insert(recordingAt + 2, Scoped(SettingScope.Device, new Border { Child = recordingSettings }));
 			}
 
 			// The MIDI module (see MidiSetup), before the colours: whether it's on, and while it is, its settings.
-			var (useMidi, midiSettings) = MidiSetup.Create(bandMidiExpressions, bandMidiCommands);
+			var (useMidi, midiSettings) = MidiSetup.Create(groupMidiExpressions, groupMidiCommands);
 			var midiAt = form.Children.IndexOf(colorsSection);
 			form.Children.Insert(midiAt, Section("MIDI"));
 			form.Children.Insert(midiAt + 1, Scoped(SettingScope.User, useMidi));
@@ -280,15 +280,15 @@ namespace Lyrious.UILib.Setlists
 			scroller = new ScrollViewer { Content = form, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
 
 			// At the top (not scrolling): which settings show, by where they're kept.
-			var filter = ScopeFilter(form, bandName, memberName);
+			var filter = ScopeFilter(form, groupName, memberName);
 			DockPanel.SetDock(filter, Dock.Top);
 			Content = PageLayout.Page(L.T("Settings"), new DockPanel { Children = { filter, scroller } }, closable: true, icon: AppIcons.Settings);
 		}
 
 		/// <summary>The names of the page's sections, in its order: those this device and the band (if any) have.</summary>
-		public static IReadOnlyList<string> SectionNames(string? bandName)
+		public static IReadOnlyList<string> SectionNames(string? groupName)
 		{
-			var names = new List<string> { L.T("Display"), L.T("Playback"), L.T("Band sync"), L.T("Pedals") };
+			var names = new List<string> { L.T("Display"), L.T("Playback"), L.T("Group sync"), L.T("Pedals") };
 			if (PlayRecorder.IsSupported)
 			{
 				names.Add(L.T("Recording"));
@@ -296,9 +296,9 @@ namespace Lyrious.UILib.Setlists
 
 			names.Add("MIDI");
 			names.Add(L.T("Colors"));
-			if (bandName != null)
+			if (groupName != null)
 			{
-				names.Add(L.T("Band settings · {0}", bandName));
+				names.Add(L.T("Group settings · {0}", groupName));
 			}
 
 			return names;
@@ -477,7 +477,7 @@ namespace Lyrious.UILib.Setlists
 				{
 					new TextBlock
 					{
-						Text = L.T("Adds the songs and sets of a SongbookPro backup (\"SongbookPro Backup.zip\" or .sbpbackup) to your band's songbook and setlists, doing what's checked. SongbookPro's own songs.db works too: its songs go into your private songbook, and each of its bands' into your band of that name (made if you're not in one):"),
+						Text = L.T("Adds the songs and sets of a SongbookPro backup (\"SongbookPro Backup.zip\" or .sbpbackup) to your group's songbook and setlists, doing what's checked. SongbookPro's own songs.db works too: its songs go into your private songbook, and each of its bands' into your group of that name (made if you're not in one):"),
 						TextWrapping = TextWrapping.Wrap,
 						Opacity = 0.7,
 					},
@@ -492,7 +492,7 @@ namespace Lyrious.UILib.Setlists
 		/// "Clear songbook…": a button that asks first (in a popup, with a red Delete), then deletes every
 		/// song in the band's songbook; what happened shows below it.
 		/// </summary>
-		internal static Control ClearSetting(Func<Task<string>> clear, string bandName)
+		internal static Control ClearSetting(Func<Task<string>> clear, string groupName)
 		{
 			// Red: it deletes every song.
 			var button = PageLayout.DangerButton(L.T("Clear songbook…"));
@@ -509,7 +509,7 @@ namespace Lyrious.UILib.Setlists
 					{
 						new TextBlock
 						{
-							Text = L.T("Delete every song in {0}'s songbook? They're removed from every setlist too (the setlists stay, empty). This can't be undone.", bandName),
+							Text = L.T("Delete every song in {0}'s songbook? They're removed from every setlist too (the setlists stay, empty). This can't be undone.", groupName),
 							TextWrapping = TextWrapping.Wrap,
 						},
 						new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { confirm, cancel } },
@@ -544,7 +544,7 @@ namespace Lyrious.UILib.Setlists
 				Margin = new Thickness(0, 8, 0, 0),
 				Children =
 				{
-					new TextBlock { Text = L.T("Deletes all the songs in the songbook, for everyone in the band."), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 },
+					new TextBlock { Text = L.T("Deletes all the songs in the songbook, for everyone in the group."), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 },
 					button,
 					status,
 				},
@@ -637,7 +637,7 @@ namespace Lyrious.UILib.Setlists
 		{
 			Device,
 			User,
-			Band,
+			Group,
 		}
 
 		// Marks a section's heading (see Section).
@@ -789,12 +789,12 @@ namespace Lyrious.UILib.Setlists
 		/// the checked ones show in <paramref name="form"/>, and a section's heading while any of its do. The
 		/// choice lasts while the app runs (all checked again after a restart).
 		/// </summary>
-		/// <param name="bandName">The current band's name, for the Band check box's tooltip.</param>
+		/// <param name="groupName">The current band's name, for the Band check box's tooltip.</param>
 		/// <param name="memberName">The member's name, for the User check box's tooltip.</param>
 		// The kinds of settings unchecked in the filter, while the app runs (not kept over a restart).
 		private static string[] hiddenScopes = [];
 
-		private static Control ScopeFilter(Panel form, string? bandName, string? memberName)
+		private static Control ScopeFilter(Panel form, string? groupName, string? memberName)
 		{
 			// A check box's icon, then its name.
 			static Control WithIcon(string icon, string text) => new StackPanel
@@ -809,12 +809,12 @@ namespace Lyrious.UILib.Setlists
 			{
 				(SettingScope.Device, new CheckBox { Content = WithIcon(AppIcons.Device, L.T("Device")) }),
 				(SettingScope.User, new CheckBox { Content = WithIcon(AppIcons.Profile, L.T("User")) }),
-				(SettingScope.Band, new CheckBox { Content = WithIcon(AppIcons.Band, L.T("Band")) }),
+				(SettingScope.Group, new CheckBox { Content = WithIcon(AppIcons.Group, L.T("Group")) }),
 			};
 			// Whose settings each box shows: this device's, the member's (by name), the band's (by name).
 			ToolTip.SetTip(boxes[0].Box, L.T("This device settings"));
 			ToolTip.SetTip(boxes[1].Box, string.IsNullOrWhiteSpace(memberName) ? L.T("Your user settings") : L.T("{0} user settings", memberName));
-			ToolTip.SetTip(boxes[2].Box, string.IsNullOrWhiteSpace(bandName) ? L.T("Band settings") : L.T("{0} band settings", bandName));
+			ToolTip.SetTip(boxes[2].Box, string.IsNullOrWhiteSpace(groupName) ? L.T("Group settings") : L.T("{0} group settings", groupName));
 
 			void Show()
 			{
@@ -1379,7 +1379,7 @@ namespace Lyrious.UILib.Setlists
 						input),
 					Setting(
 						L.T("Quality"),
-						L.T("How much the recordings are compressed: a lower bitrate makes smaller files, a higher one sounds better. 128 kbit/s (about 1 MB a minute) is good for a band; 64 is fine to listen through, 256 for the best sound. On this device."),
+						L.T("How much the recordings are compressed: a lower bitrate makes smaller files, a higher one sounds better. 128 kbit/s (about 1 MB a minute) is good for a group; 64 is fine to listen through, 256 for the best sound. On this device."),
 						quality),
 				},
 			};
@@ -1445,7 +1445,7 @@ namespace Lyrious.UILib.Setlists
 						{
 							SettingScope.Device => (AppIcons.Device, L.T("This device settings")),
 							SettingScope.User => (AppIcons.Profile, L.T("Your user settings")),
-							_ => (AppIcons.Band, L.T("Band settings")),
+							_ => (AppIcons.Group, L.T("Group settings")),
 						};
 						scopeIcon = AppIcons.Create(icon, 16);
 						scopeIcon.Margin = new Thickness(10, 0, 0, 0);
@@ -1642,31 +1642,31 @@ namespace Lyrious.UILib.Setlists
 		/// Band sync (the globe in the play toolbar): follow the joined band's current song, setlist
 		/// and play/stop, and send this member's. On unless turned off.
 		/// </summary>
-		public static bool BandSync
+		public static bool GroupSync
 		{
-			get => App.Settings.Get(SettingKeys.BandSync) != "false";
-			set => App.Settings.Set(SettingKeys.BandSync, value ? null : "false");
+			get => App.Settings.Get(SettingKeys.GroupSync) != "false";
+			set => App.Settings.Set(SettingKeys.GroupSync, value ? null : "false");
 		}
 
 		/// <summary>Whether band sync changes this member's current setlist to the band's. Kept with the user; on unless turned off.</summary>
 		public static bool FollowSetlist
 		{
-			get => App.Settings.Get(SettingKeys.BandSyncSetlist) != "false";
-			set => SetFollow(SettingKeys.BandSyncSetlist, value);
+			get => App.Settings.Get(SettingKeys.GroupSyncSetlist) != "false";
+			set => SetFollow(SettingKeys.GroupSyncSetlist, value);
 		}
 
 		/// <summary>Whether band sync changes this member's current song to the band's. Kept with the user; on unless turned off.</summary>
 		public static bool FollowSong
 		{
-			get => App.Settings.Get(SettingKeys.BandSyncSong) != "false";
-			set => SetFollow(SettingKeys.BandSyncSong, value);
+			get => App.Settings.Get(SettingKeys.GroupSyncSong) != "false";
+			set => SetFollow(SettingKeys.GroupSyncSong, value);
 		}
 
 		/// <summary>Whether band sync starts and stops this member's lyrics with the band's play and stop. Kept with the user; on unless turned off.</summary>
 		public static bool FollowPlayback
 		{
-			get => App.Settings.Get(SettingKeys.BandSyncPlayback) != "false";
-			set => SetFollow(SettingKeys.BandSyncPlayback, value);
+			get => App.Settings.Get(SettingKeys.GroupSyncPlayback) != "false";
+			set => SetFollow(SettingKeys.GroupSyncPlayback, value);
 		}
 
 		/// <summary>
@@ -1675,8 +1675,8 @@ namespace Lyrious.UILib.Setlists
 		/// </summary>
 		public static bool FollowPosition
 		{
-			get => App.Settings.Get(SettingKeys.BandSyncPosition) != "false";
-			set => SetFollow(SettingKeys.BandSyncPosition, value);
+			get => App.Settings.Get(SettingKeys.GroupSyncPosition) != "false";
+			set => SetFollow(SettingKeys.GroupSyncPosition, value);
 		}
 
 		// On is kept as nothing (the default), off as "false"; sent with the user's other settings.

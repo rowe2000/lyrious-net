@@ -32,7 +32,7 @@ checklist lets you choose what the import does:
 - give songs by the "artists" you name (e.g. your singers) their name as a tag.
 
 Existing songs are found by the letters of their names (case, spaces and punctuation don't count). Your
-own songs and sets go into your private songbook, and each SongbookPro band's into your band of the
+own songs and sets go into your private songbook, and each SongbookPro band's into your group of the
 same name. Song tags come along.
 
 ## Spotify

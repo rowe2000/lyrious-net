@@ -34,7 +34,7 @@ public static class DataExport
 	public static IReadOnlyList<Table> Tables(LyriousContext context) =>
 	[
 		Of("members", context.Members.AsNoTracking().ToList(), MemberColumns),
-		Of("bands", context.Groups.AsNoTracking().ToList()),
+		Of("groups", context.Groups.AsNoTracking().ToList()),
 		Of("memberships", context.Memberships.AsNoTracking().ToList()),
 		Of("songbooks", context.Songbooks.AsNoTracking().ToList()),
 		Of("songs", context.Songs.AsNoTracking().ToList()),

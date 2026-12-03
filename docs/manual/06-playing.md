@@ -25,7 +25,7 @@ take over again after a moment.
 ## The play toolbar
 
 - **Play / stop**
-- **Band sync** (the band icon): see [Band sync](07-band-sync.md).
+- **Group sync** (the group icon): see [Group sync](07-group-sync.md).
 - **Bar counter**: the bar and beat the song is at, e.g. 12.3. Turn it on in Settings › Playback.
 - **Back to the start**
 - **Media**: plays the song's sound file along with the lyrics. See
@@ -38,7 +38,7 @@ take over again after a moment.
 ## Transpose and capo
 
 Turn on **Transpose button** in Settings › Playback to get the transpose button on the lyrics page.
-It moves the song's chords **for you only**: the rest of the band keeps the song's key.
+It moves the song's chords **for you only**: the rest of the group keeps the song's key.
 
 - As a **transpose**, + moves the chords up a semitone.
 - As a **capo** (Settings › Playback › Count my transpose as a capo), + puts the capo a fret higher,
@@ -58,4 +58,4 @@ has **Interface size**, and **Dynamic zoom**, which sizes the whole app to the w
 
 ## Full screen
 
-Settings › Band settings › Full screen shows Lyrious on the whole screen. F11 turns it on and off too.
+Settings › Group settings › Full screen shows Lyrious on the whole screen. F11 turns it on and off too.

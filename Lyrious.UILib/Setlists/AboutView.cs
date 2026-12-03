@@ -51,7 +51,7 @@ namespace Lyrious.UILib.Setlists
 					},
 					new TextBlock
 					{
-						Text = L.T("Setlists, songbooks and lyrics for bands: lyrics and chords that scroll in time with the song, shared and followed live by the whole band."),
+						Text = L.T("Setlists, songbooks and lyrics for groups: lyrics and chords that scroll in time with the song, shared and followed live by the whole group."),
 						TextWrapping = TextWrapping.Wrap,
 					},
 					notes,

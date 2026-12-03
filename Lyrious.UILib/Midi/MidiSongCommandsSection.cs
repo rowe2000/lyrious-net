@@ -34,7 +34,7 @@ namespace Lyrious.UILib.Setlists
 						L.T("MIDI for every song"),
 						L.T("MIDI sent for every song to every MIDI output: when it's selected (before the song's own MIDI tags), when it starts playing and when it stops. ")
 						+ L.T("Written as in a MIDI tag, e.g. $LIGHT.1, PC0@10.")
-						+ (canEdit ? "" : L.T(" Only the band's admins change them."))),
+						+ (canEdit ? "" : L.T(" Only the group's admins change them."))),
 				},
 			};
 			Content = panel;

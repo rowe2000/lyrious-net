@@ -736,42 +736,29 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>
-		/// The quarter note (♩) that marks a list row's item as the current one, for docking at the
+		/// The play icon that marks a list row's item as the current one, for docking at the
 		/// row's right. It has the colour of the row's text, and is no taller than the text, so the
 		/// row is as high as the others.
 		/// </summary>
 		public static Control CurrentCheck(string description)
 		{
-			var note = Note();
-			note.Margin = new Thickness(12, -2, 0, -2);
-			ToolTip.SetTip(note, description);
-			DockPanel.SetDock(note, Dock.Right);
-			return note;
+			var icon = PlayIcon();
+			icon.Margin = new Thickness(12, -2, 0, -2);
+			ToolTip.SetTip(icon, description);
+			DockPanel.SetDock(icon, Dock.Right);
+			return icon;
 		}
 
 		/// <summary>
-		/// The app's quarter note (♩), the sign of the current one (setlist, song, joined band), in the
-		/// colour of the text around it, 24 high.
+		/// The play icon, the sign of the current one (setlist, song, joined band), in the colour of the
+		/// text around it, 24 high.
 		/// </summary>
-		public static Avalonia.Controls.Shapes.Path Note()
+		public static Avalonia.Controls.Shapes.Path PlayIcon()
 		{
-			// A filled, tilted note head with its stem rising from the head's right side.
-			var note = new Avalonia.Controls.Shapes.Path
-			{
-				Data = new GeometryGroup
-				{
-					Children =
-					{
-						new EllipseGeometry(new Rect(7, 14.6, 8.4, 5.8)) { Transform = new RotateTransform(-22, 11.2, 17.5) },
-						new RectangleGeometry(new Rect(13.9, 3.5, 1.7, 13.6)),
-					},
-				},
-				Width = 24,
-				Height = 24,
-				VerticalAlignment = VerticalAlignment.Center,
-			};
-			note.Bind(Avalonia.Controls.Shapes.Shape.FillProperty, note.GetObservable(Avalonia.Controls.Documents.TextElement.ForegroundProperty));
-			return note;
+			var icon = SongsView.LineIcon(AppIcons.Load("play"), 24);
+			// Its own place and size in the 24-pixel box, with room around it.
+			icon.Stretch = Stretch.None;
+			return icon;
 		}
 
 		// A trash can: lid, handle, can and two lines on it.
@@ -789,15 +776,15 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>
-		/// A toolbar button with the quarter note (♩) that opens (makes current) the selected song, like
+		/// A toolbar button with the play icon that opens (makes current) the selected song, like
 		/// a double click does.
 		/// </summary>
 		public static Button OpenButton(string description, Action open)
 		{
-			// The icon button's look and tooltip, with the same note that marks the current song as its
+			// The icon button's look and tooltip, with the same sign that marks the current song as its
 			// icon, so the button says "make this the current one".
 			var button = HomeView.IconButton("M0,0", description);
-			button.Content = Note();
+			button.Content = PlayIcon();
 			button.Click += (_, _) => open();
 			return button;
 		}

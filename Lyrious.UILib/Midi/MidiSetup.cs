@@ -16,9 +16,9 @@ namespace Lyrious.UILib
 	internal static class MidiSetup
 	{
 		/// <summary>The "Use MIDI" switch, and the MIDI settings (shown while MIDI is on, here or on another device).</summary>
-		/// <param name="bandMidiExpressions">The band's MIDI expressions as bands kept them, which count until the member saves their own.</param>
-		/// <param name="bandMidiCommands">The band's MIDI commands as bands kept them, which count until the member saves their own.</param>
-		public static (Control UseMidi, Control Settings) Create(string? bandMidiExpressions, string? bandMidiCommands)
+		/// <param name="groupMidiExpressions">The band's MIDI expressions as bands kept them, which count until the member saves their own.</param>
+		/// <param name="groupMidiCommands">The band's MIDI commands as bands kept them, which count until the member saves their own.</param>
+		public static (Control UseMidi, Control Settings) Create(string? groupMidiExpressions, string? groupMidiCommands)
 		{
 			var midiOn = new ToggleSwitch
 			{
@@ -32,7 +32,7 @@ namespace Lyrious.UILib
 				L.T("Sends MIDI from the app: the MIDI tags in songs' lyrics and the MIDI commands for every song, to instruments, effects and lights on the MIDI outputs. Off, no MIDI is sent and its settings are hidden. Yours on all your devices."),
 				midiOn);
 
-			var expressions = MidiSettings.Expressions(bandMidiExpressions);
+			var expressions = MidiSettings.Expressions(groupMidiExpressions);
 			var settings = new StackPanel
 			{
 				Spacing = 16,
@@ -41,7 +41,7 @@ namespace Lyrious.UILib
 				{
 					new MidiExpressionsSection(expressions, canEdit: true, MidiSettings.SaveExpressions),
 					new MidiSongCommandsSection(
-						MidiSettings.Commands(bandMidiCommands),
+						MidiSettings.Commands(groupMidiCommands),
 						expressions,
 						canEdit: true,
 						commands =>

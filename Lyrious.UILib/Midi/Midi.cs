@@ -509,7 +509,7 @@ namespace Lyrious.UILib
 			var name = parts[0];
 			if (expressions.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)) is not { } expression)
 			{
-				problems?.Add($"${name} isn't one of the band's MIDI expressions, so nothing is sent for it.");
+				problems?.Add($"${name} isn't one of the group's MIDI expressions, so nothing is sent for it.");
 				return;
 			}
 

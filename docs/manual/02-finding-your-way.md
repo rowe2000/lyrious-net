@@ -5,10 +5,10 @@ on each side.
 
 ## The two drawers
 
-- **The menu** (left): the band, the setlists, the songbook, Find online, Sessions, Sound files,
-  Settings, Sync, About, Feedback and Profile. The band's members are shown at the top, coloured by status:
-  green when connected, white when with the band, grey otherwise, and yellow when connected but in
-  another band.
+- **The menu** (left): the group, the setlists, the songbook, Find online, Sessions, Sound files,
+  Settings, Sync, About, Feedback and Profile. The group's members are shown at the top, coloured by status:
+  green when connected, white when with the group, grey otherwise, and yellow when connected but in
+  another group.
 - **The setlist** (right): the songs of the setlist you're playing. Tap a song to open it.
 
 Open a drawer with the button in its top corner, or swipe in from the left or right edge. Close it
@@ -23,13 +23,13 @@ The setlist drawer can be **pinned** so it stays beside the lyrics on a wide scr
 
 Items with a **›** have sub items: click the item to show them, and again to hide them.
 
-- **Band** lists your bands: click one to see it, double-click to join it.
-- **Setlist** lists the band's setlists: click one to see it, double-click to play it.
-- **Sessions** lists the band's sessions: click one to see it.
+- **Group** lists your groups: click one to see it, double-click to join it.
+- **Setlist** lists the group's setlists: click one to see it, double-click to play it.
+- **Sessions** lists the group's sessions: click one to see it.
 - **Settings** lists the sections of the settings: click one to open it.
 - **Sync** has **Sync now** and **Sync settings** (the Sync page). While the app is shared on the local
   network it also shows a QR code: point another device's camera at it to open Lyrious there.
-- **Songbook** lists your private songbook and the band's. With no band joined it opens your songbook
+- **Songbook** lists your private songbook and the group's. With no group joined it opens your songbook
   at once.
 
 ## The lyrics page
@@ -37,7 +37,7 @@ Items with a **›** have sub items: click the item to show them, and again to h
 - The song's **title** and details (tempo · beat · key) are at the top, with its tools at the right.
   When the tools don't leave room for the title, they fold into a **more** button (three dots).
 - The lyrics, with the chords above the words.
-- The **play toolbar** at the bottom: play and stop, band sync, the bar counter, back to the start,
+- The **play toolbar** at the bottom: play and stop, group sync, the bar counter, back to the start,
   the media player, MIDI and the next song. See [Playing a song](06-playing.md).
 
 **Swipe sideways** on the lyrics to change song: swipe left and the next song slides in over the

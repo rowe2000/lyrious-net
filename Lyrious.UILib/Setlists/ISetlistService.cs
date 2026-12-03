@@ -415,16 +415,16 @@ namespace Lyrious.UILib.Setlists
 	public sealed record SyncStatus(bool Online, int PendingChanges, DateTime? LastSynced, string? Problem);
 
 	/// <summary>What a <see cref="Change"/> is about.</summary>
-	public enum ChangeKind { Band, Member, Setlist, Song }
+	public enum ChangeKind { Group, Member, Setlist, Song }
 
 	/// <summary>
 	/// Something new or changed in the member's bands (see <see cref="ISetlistService.GetChangesSinceAsync"/>):
 	/// a band they were added to, a new member, a new or changed setlist or song.
 	/// </summary>
 	/// <param name="Name">The band's, member's, setlist's or song's name.</param>
-	/// <param name="Band">The band it's in.</param>
+	/// <param name="Group">The band it's in.</param>
 	/// <param name="IsNew">New (else changed).</param>
-	public sealed record Change(ChangeKind Kind, string Name, string Band, bool IsNew, DateTime When);
+	public sealed record Change(ChangeKind Kind, string Name, string Group, bool IsNew, DateTime When);
 
 	/// <param name="MidiExpressions">The band's MIDI expressions as stored (a JSON array, see <see cref="Midi.ExpressionsFromJson"/>); null if none.</param>
 	/// <param name="MidiCommands">The band's MIDI commands for every song as stored (see <see cref="Midi.SongCommandsFromJson"/>); null if none.</param>

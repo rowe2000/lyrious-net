@@ -35,7 +35,7 @@ namespace Lyrious.UILib.Setlists
 						L.T("Lyrics header"),
 						L.T("Shown above every song's lyrics, and scrolls with them. Written in ChordPro, as the lyrics: \"# \" is a heading, a chord in brackets is over the words. ")
 						+ L.T("The song's details go in with $songname, $artist, $key, $tempo, $beat and $tags (its tags, separated by spaces); [$key] is the key as a chord, transposed with the song. Empty is no header.")
-						+ (canEdit ? "" : L.T(" Only the band's admins change it."))),
+						+ (canEdit ? "" : L.T(" Only the group's admins change it."))),
 				},
 			};
 			Content = panel;
@@ -124,7 +124,7 @@ namespace Lyrious.UILib.Setlists
 				}
 				catch (Exception ex)
 				{
-					saveProblem.Text = L.T("Couldn't save the band settings. {0}", ex.Message);
+					saveProblem.Text = L.T("Couldn't save the group settings. {0}", ex.Message);
 					saveProblem.IsVisible = true;
 				}
 				finally

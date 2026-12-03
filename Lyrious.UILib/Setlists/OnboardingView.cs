@@ -22,7 +22,7 @@ namespace Lyrious.UILib.Setlists
 	public sealed class OnboardingView : UserControl
 	{
 		/// <summary>A band the member is invited to, the names of its members, and the member's own name in it (added to them once accepted).</summary>
-		public sealed record Invitation(GroupSummary Band, IReadOnlyList<string> MemberNames, string MyName);
+		public sealed record Invitation(GroupSummary Group, IReadOnlyList<string> MemberNames, string MyName);
 
 		/// <summary>Raised when the member goes on (Continue).</summary>
 		public event Action? Continued;
@@ -48,17 +48,17 @@ namespace Lyrious.UILib.Setlists
 			if (lastVisit is not { } since)
 			{
 				title = L.T("Welcome to Lyrious");
-				column.Children.Add(Paragraph(L.T("Hi {0}! Lyrious keeps your band's songs, setlists and lyrics in one place, and on every member's screen at once.", memberName)));
+				column.Children.Add(Paragraph(L.T("Hi {0}! Lyrious keeps your group's songs, setlists and lyrics in one place, and on every member's screen at once.", memberName)));
 				column.Children.Add(Bullets(
 				[
-					L.T("Bands: join or start bands, invite members, and pick the band you play with now from the menu."),
-					L.T("Your private band: a place of your own for songs and setlists only you can see."),
-					L.T("Setlists and songbook: put the band's songs in setlists for each gig; the songbook holds them all."),
+					L.T("Groups: join or start groups, invite members, and pick the group you play with now from the menu."),
+					L.T("Your private group: a place of your own for songs and setlists only you can see."),
+					L.T("Setlists and songbook: put the group's songs in setlists for each gig; the songbook holds them all."),
 					L.T("Lyrics that scroll in time: time tags such as [0:12], or a '|' for each bar, keep the lyrics in step with the song; the grid button shows the chords in bar columns."),
-					L.T("Band sync (the band icon): follow the song the band is on, and play and stop together."),
+					L.T("Group sync (the group icon): follow the song the group is on, and play and stop together."),
 					L.T("Media: link a song to Spotify, YouTube or a sound file, and play it from the lyrics page."),
 				]));
-				column.Children.Add(Paragraph(L.T("The menu at the top left has your bands, setlists and songbook; the list at the top right is the current setlist.")));
+				column.Children.Add(Paragraph(L.T("The menu at the top left has your groups, setlists and songbook; the list at the top right is the current setlist.")));
 			}
 			else
 			{
@@ -75,10 +75,10 @@ namespace Lyrious.UILib.Setlists
 				else
 				{
 					// By band, the band with the latest change first.
-					foreach (var band in changes.GroupBy(change => change.Band))
+					foreach (var group in changes.GroupBy(change => change.Group))
 					{
-						column.Children.Add(Heading(band.Key.Length > 0 ? band.Key : L.T("Other")));
-						column.Children.Add(Bullets(band.Select(Describe).ToList()));
+						column.Children.Add(Heading(group.Key.Length > 0 ? group.Key : L.T("Other")));
+						column.Children.Add(Bullets(group.Select(Describe).ToList()));
 					}
 				}
 
@@ -116,10 +116,10 @@ namespace Lyrious.UILib.Setlists
 		/// </summary>
 		private static Control InvitationCard(Invitation invitation, Func<GroupSummary, System.Threading.Tasks.Task> accept)
 		{
-			var heading = new TextBlock { Text = L.T("You're invited to {0}", invitation.Band.Name), FontSize = 20, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+			var heading = new TextBlock { Text = L.T("You're invited to {0}", invitation.Group.Name), FontSize = 20, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
 			var members = new TextBlock
 			{
-				Text = invitation.MemberNames.Count > 0 ? L.T("Members: {0}", string.Join(", ", invitation.MemberNames)) : L.T("Join the band to share its songs and setlists."),
+				Text = invitation.MemberNames.Count > 0 ? L.T("Members: {0}", string.Join(", ", invitation.MemberNames)) : L.T("Join the group to share its songs and setlists."),
 				Opacity = 0.75,
 				TextWrapping = TextWrapping.Wrap,
 			};
@@ -142,8 +142,8 @@ namespace Lyrious.UILib.Setlists
 				problem.IsVisible = false;
 				try
 				{
-					await accept(invitation.Band);
-					heading.Text = L.T("You're now in {0}", invitation.Band.Name);
+					await accept(invitation.Group);
+					heading.Text = L.T("You're now in {0}", invitation.Group.Name);
 					// Now one of them: the member is in the list too.
 					members.Text = L.T("Members: {0}", string.Join(", ", invitation.MemberNames.Append(L.T("{0} (you)", invitation.MyName))));
 					acceptButton.IsVisible = false;
@@ -171,7 +171,7 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>E.g. "New song: Blackbird", "Changed setlist: Friday", "New member: Anna", "You were added to the band".</summary>
 		private static string Describe(Change change) => change.Kind switch
 		{
-			ChangeKind.Band => L.T("You were added to the band {0}", change.Name),
+			ChangeKind.Group => L.T("You were added to the group {0}", change.Name),
 			ChangeKind.Member => L.T("New member: {0}", change.Name),
 			ChangeKind.Setlist => change.IsNew ? L.T("New setlist: {0}", change.Name) : L.T("Changed setlist: {0}", change.Name),
 			_ => change.IsNew ? L.T("New song: {0}", change.Name) : L.T("Changed song: {0}", change.Name),

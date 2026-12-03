@@ -23,7 +23,7 @@ namespace Lyrious.UILib.Login
 		/// else the first login is needed, and the form says so.
 		/// </param>
 		public LoginView(LoginViewModel viewModel, bool offline = true)
-			: base(viewModel, "Lyrious", L.T("Songs, setlists and lyrics for your band, in sync."), L.T("Log in"), viewModel.LogInAsync)
+			: base(viewModel, "Lyrious", L.T("Songs, setlists and lyrics for your group, in sync."), L.T("Log in"), viewModel.LogInAsync)
 		{
 			var userName = AddField(L.T("Username, email or phone"), () => viewModel.UserName, value => viewModel.UserName = value);
 			var password = AddField(L.T("Password"), () => viewModel.Password, value => viewModel.Password = value, isPassword: true);

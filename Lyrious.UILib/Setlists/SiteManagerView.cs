@@ -25,39 +25,39 @@ namespace Lyrious.UILib.Setlists
 	public sealed class SiteManagerView : UserControl
 	{
 		private readonly ISetlistService service;
-		private readonly Func<Guid, ContentControl, Task> showBandMembers;
-		private readonly Func<Guid, ContentControl, Task> showBandSettings;
-		private readonly StackPanel bands = new() { Spacing = 6 };
+		private readonly Func<Guid, ContentControl, Task> showGroupMembers;
+		private readonly Func<Guid, ContentControl, Task> showGroupSettings;
+		private readonly StackPanel groups = new() { Spacing = 6 };
 		private readonly StackPanel members = new() { Spacing = 6 };
 		// The tabs' headers, with the number of bands and members the search shows.
-		private readonly TextBlock bandsTitle = new() { FontSize = 16 };
+		private readonly TextBlock groupsTitle = new() { FontSize = 16 };
 		private readonly TextBlock membersTitle = new() { FontSize = 16 };
-		private readonly TextBox filter = new() { PlaceholderText = L.T("Search bands and members"), MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 240 };
-		private IReadOnlyList<GroupSummary> allBands = [];
-		private IReadOnlyDictionary<Guid, IReadOnlyList<GroupMember>> bandMembers = new Dictionary<Guid, IReadOnlyList<GroupMember>>();
+		private readonly TextBox filter = new() { PlaceholderText = L.T("Search groups and members"), MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 240 };
+		private IReadOnlyList<GroupSummary> allGroups = [];
+		private IReadOnlyDictionary<Guid, IReadOnlyList<GroupMember>> groupMembers = new Dictionary<Guid, IReadOnlyList<GroupMember>>();
 		private IReadOnlyList<SiteMember> allMembers = [];
 		// The members a site manager has disabled (they can't log in), and the site manager's own username.
 		private HashSet<Guid> disabledMembers = [];
 		private readonly string? myUserName;
 		// Each band's songs, setlists and sessions (and the last session's date), for its details.
-		private Dictionary<Guid, BandContent> bandContent = [];
+		private Dictionary<Guid, GroupContent> groupContent = [];
 
 		// Closes the band shown with its Members or Settings open: only one band at a time is.
-		private Action? closeOpenBand;
+		private Action? closeOpenGroup;
 
 		// Puts each band and member shown back to its details (Members, Settings, User settings closed).
 		private readonly List<Action> resetRows = [];
 
-		private sealed record BandContent(int Songs, int Setlists, int Sessions, DateTime? LastSession);
+		private sealed record GroupContent(int Songs, int Setlists, int Sessions, DateTime? LastSession);
 
-		/// <param name="showBandMembers">Puts the band's members (their roles, inviting) in the place given.</param>
-		/// <param name="showBandSettings">Puts the band's settings in the place given.</param>
+		/// <param name="showGroupMembers">Puts the band's members (their roles, inviting) in the place given.</param>
+		/// <param name="showGroupSettings">Puts the band's settings in the place given.</param>
 		/// <param name="myUserName">The site manager's own username: their own account can't be disabled here.</param>
-		public SiteManagerView(ISetlistService service, Func<Guid, ContentControl, Task> showBandMembers, Func<Guid, ContentControl, Task> showBandSettings, string? myUserName = null)
+		public SiteManagerView(ISetlistService service, Func<Guid, ContentControl, Task> showGroupMembers, Func<Guid, ContentControl, Task> showGroupSettings, string? myUserName = null)
 		{
 			this.service = service;
-			this.showBandMembers = showBandMembers;
-			this.showBandSettings = showBandSettings;
+			this.showGroupMembers = showGroupMembers;
+			this.showGroupSettings = showGroupSettings;
 			this.myUserName = myUserName;
 
 			filter.TextChanged += (_, _) => Show();
@@ -77,7 +77,7 @@ namespace Lyrious.UILib.Setlists
 				{
 					new TextBlock
 					{
-						Text = L.T("As site manager you can see and change every band and member: rename bands, change their members and settings, and change members' names, settings, email addresses, phone numbers and passwords, log them out on all devices and read their logins. Other members' private bands stay private."),
+						Text = L.T("As site manager you can see and change every group and member: rename groups, change their members and settings, and change members' names, settings, email addresses, phone numbers and passwords, log them out on all devices and read their logins. Other members' private groups stay private."),
 						TextWrapping = TextWrapping.Wrap,
 						Opacity = 0.75,
 					},
@@ -98,7 +98,7 @@ namespace Lyrious.UILib.Setlists
 				Margin = new Thickness(0, 8, 0, 0),
 				ItemsSource = new[]
 				{
-					new TabItem { Header = bandsTitle, Content = Scrolling(bands) },
+					new TabItem { Header = groupsTitle, Content = Scrolling(groups) },
 					new TabItem { Header = membersTitle, Content = Scrolling(members) },
 				},
 			};
@@ -127,8 +127,8 @@ namespace Lyrious.UILib.Setlists
 		{
 			try
 			{
-				allBands = (await service.GetGroupsAsync()).OrderByDescending(band => band.IsPrivate).ThenBy(band => band.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-				bandMembers = await service.GetGroupMembersAsync();
+				allGroups = (await service.GetGroupsAsync()).OrderByDescending(group => group.IsPrivate).ThenBy(group => group.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+				groupMembers = await service.GetGroupMembersAsync();
 				allMembers = await service.GetAllMembersAsync();
 				// Who's disabled: needs the server; without it no one shows as disabled.
 				try
@@ -140,21 +140,21 @@ namespace Lyrious.UILib.Setlists
 					System.Diagnostics.Debug.WriteLine($"Couldn't read which members are disabled: {ex.Message}");
 					disabledMembers = [];
 				}
-				bandContent = [];
-				foreach (var band in allBands)
+				groupContent = [];
+				foreach (var group in allGroups)
 				{
-					var songs = await service.GetSongbookSongsAsync(band.Id);
-					var setlists = await service.GetSetlistsAsync(band.Id);
-					var sessions = await service.GetPlaylogsAsync(band.Id);
-					bandContent[band.Id] = new BandContent(songs.Count, setlists.Count, sessions.Count, sessions.Count > 0 ? sessions.Max(session => session.CreatedAt) : null);
+					var songs = await service.GetSongbookSongsAsync(group.Id);
+					var setlists = await service.GetSetlistsAsync(group.Id);
+					var sessions = await service.GetPlaylogsAsync(group.Id);
+					groupContent[group.Id] = new GroupContent(songs.Count, setlists.Count, sessions.Count, sessions.Count > 0 ? sessions.Max(session => session.CreatedAt) : null);
 				}
 
 				Show();
 			}
 			catch (Exception ex)
 			{
-				bands.Children.Clear();
-				bands.Children.Add(Message(L.T("Couldn't read the bands and members. {0}", ex.Message), error: true));
+				groups.Children.Clear();
+				groups.Children.Add(Message(L.T("Couldn't read the groups and members. {0}", ex.Message), error: true));
 			}
 		}
 
@@ -165,31 +165,31 @@ namespace Lyrious.UILib.Setlists
 			bool Matches(string? value) => text.Length == 0 || (value?.Contains(text, StringComparison.CurrentCultureIgnoreCase) ?? false);
 
 			// Each member's bands: the band, and their place in it (role, invited, joined, online).
-			var bandsById = allBands.ToDictionary(band => band.Id);
-			var membershipsOf = bandMembers
-				.SelectMany(entry => entry.Value.Select(member => (Band: bandsById.GetValueOrDefault(entry.Key), Member: member)))
-				.Where(entry => entry.Band != null)
+			var groupsById = allGroups.ToDictionary(group => group.Id);
+			var membershipsOf = groupMembers
+				.SelectMany(entry => entry.Value.Select(member => (Group: groupsById.GetValueOrDefault(entry.Key), Member: member)))
+				.Where(entry => entry.Group != null)
 				.GroupBy(entry => entry.Member.MemberId)
 				.ToDictionary(
 					group => group.Key,
 					group => (IReadOnlyList<Membership>)group
-						.Select(entry => new Membership(entry.Band!, entry.Member))
-						.OrderByDescending(membership => membership.Band.IsPrivate)
-						.ThenBy(membership => membership.Band.Name, StringComparer.CurrentCultureIgnoreCase)
+						.Select(entry => new Membership(entry.Group!, entry.Member))
+						.OrderByDescending(membership => membership.Group.IsPrivate)
+						.ThenBy(membership => membership.Group.Name, StringComparer.CurrentCultureIgnoreCase)
 						.ToList());
 
-			var shownBands = allBands.Where(band => Matches(band.Name)).ToList();
-			bandsTitle.Text = L.T("Bands ({0})", shownBands.Count);
-			bands.Children.Clear();
-			closeOpenBand = null;
+			var shownGroups = allGroups.Where(group => Matches(group.Name)).ToList();
+			groupsTitle.Text = L.T("Groups ({0})", shownGroups.Count);
+			groups.Children.Clear();
+			closeOpenGroup = null;
 			resetRows.Clear();
-			foreach (var band in shownBands)
+			foreach (var group in shownGroups)
 			{
-				bands.Children.Add(BandRow(band));
+				groups.Children.Add(GroupRow(group));
 			}
 
 			var shownMembers = allMembers
-				.Where(member => Matches(member.Name) || Matches(member.UserName) || (membershipsOf.GetValueOrDefault(member.Id)?.Any(membership => Matches(membership.Band.Name)) ?? false))
+				.Where(member => Matches(member.Name) || Matches(member.UserName) || (membershipsOf.GetValueOrDefault(member.Id)?.Any(membership => Matches(membership.Group.Name)) ?? false))
 				.ToList();
 			membersTitle.Text = L.T("Members ({0})", shownMembers.Count);
 			members.Children.Clear();
@@ -203,15 +203,15 @@ namespace Lyrious.UILib.Setlists
 		/// A band: its name (click to change) with Members and its settings at the right; below, how many
 		/// members, or (Members) its members to manage in place of that, or its settings.
 		/// </summary>
-		private Control BandRow(GroupSummary band)
+		private Control GroupRow(GroupSummary group)
 		{
-			var membersButton = new Button { Content = L.T("Members"), IsVisible = !band.IsPrivate, VerticalAlignment = VerticalAlignment.Center };
+			var membersButton = new Button { Content = L.T("Members"), IsVisible = !group.IsPrivate, VerticalAlignment = VerticalAlignment.Center };
 			var settingsButton = new Button { Content = L.T("Settings"), VerticalAlignment = VerticalAlignment.Center };
-			ToolTip.SetTip(settingsButton, L.T("Band settings"));
+			ToolTip.SetTip(settingsButton, L.T("Group settings"));
 			var settings = new ContentControl { IsVisible = false, Margin = new Thickness(0, 8, 0, 0) };
 			var message = Message("", error: false);
 			message.IsVisible = false;
-			var below = new StackPanel { Spacing = 2, Children = { BandDetails(band), message, settings } };
+			var below = new StackPanel { Spacing = 2, Children = { GroupDetails(group), message, settings } };
 			// Members: the band's members in place of everything below the name, until pressed again.
 			var membersView = new ContentControl { IsVisible = false, Margin = new Thickness(0, 4, 0, 8) };
 			// The button of what's open (Members or Settings) highlighted, like a pressed toggle.
@@ -266,16 +266,16 @@ namespace Lyrious.UILib.Setlists
 				if (on)
 				{
 					FitInView();
-					if (closeOpenBand != Close)
+					if (closeOpenGroup != Close)
 					{
-						closeOpenBand?.Invoke();
+						closeOpenGroup?.Invoke();
 					}
 
-					closeOpenBand = Close;
+					closeOpenGroup = Close;
 				}
-				else if (closeOpenBand == Close)
+				else if (closeOpenGroup == Close)
 				{
-					closeOpenBand = null;
+					closeOpenGroup = null;
 				}
 			}
 
@@ -289,7 +289,7 @@ namespace Lyrious.UILib.Setlists
 					membersView.Content = new ProgressBar { IsIndeterminate = true, Width = 120, HorizontalAlignment = HorizontalAlignment.Left };
 					try
 					{
-						await showBandMembers(band.Id, membersView);
+						await showGroupMembers(group.Id, membersView);
 						FitInView();
 					}
 					catch (Exception ex)
@@ -308,19 +308,19 @@ namespace Lyrious.UILib.Setlists
 				if (settings.IsVisible && !loaded)
 				{
 					loaded = true;
-					await showBandSettings(band.Id, settings);
+					await showGroupSettings(group.Id, settings);
 					FitInView();
 				}
 			};
 
 			// The private band keeps its name (in italics, not to be changed) and has no members to manage.
-			Control name = band.IsPrivate
-				? new TextBlock { Text = band.Name, FontStyle = FontStyle.Italic, TextWrapping = TextWrapping.Wrap, MinHeight = 40, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 10) }
-				: EditableName(band.Name, L.T("Rename band"), message, async newName =>
+			Control name = group.IsPrivate
+				? new TextBlock { Text = group.Name, FontStyle = FontStyle.Italic, TextWrapping = TextWrapping.Wrap, MinHeight = 40, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 10) }
+				: EditableName(group.Name, L.T("Rename group"), message, async newName =>
 				{
-					await service.RenameGroupAsync(band.Id, newName);
-					band = band with { Name = newName };
-					allBands = allBands.Select(other => other.Id == band.Id ? band : other).ToList();
+					await service.RenameGroupAsync(group.Id, newName);
+					group = group with { Name = newName };
+					allGroups = allGroups.Select(other => other.Id == group.Id ? group : other).ToList();
 				});
 
 			var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { membersButton, settingsButton } };
@@ -339,7 +339,7 @@ namespace Lyrious.UILib.Setlists
 
 		/// <summary>A member: their name (changed here), username, bands and last login, and their own settings.</summary>
 		/// <summary>A member's place in a band.</summary>
-		private sealed record Membership(GroupSummary Band, GroupMember Member);
+		private sealed record Membership(GroupSummary Group, GroupMember Member);
 
 		private Control MemberRow(SiteMember member, IReadOnlyList<Membership> memberships)
 		{
@@ -362,7 +362,7 @@ namespace Lyrious.UILib.Setlists
 				disable.Content = disabled ? L.T("Enable") : L.T("Disable…");
 				ToolTip.SetTip(disable, disabled
 					? L.T("Lets them log in and use their account again.")
-					: L.T("Stops them logging in and using their account (their bands and songs stay), until enabled again."));
+					: L.T("Stops them logging in and using their account (their groups and songs stay), until enabled again."));
 			}
 
 			async Task SetDisabledAsync(bool on)
@@ -895,18 +895,18 @@ namespace Lyrious.UILib.Setlists
 			}
 			if (memberships.FirstOrDefault(membership => membership.Member.Joined) is { } joined)
 			{
-				status.Add(L.T("joined {0}", joined.Band.Name));
+				status.Add(L.T("joined {0}", joined.Group.Name));
 			}
 
-			var bandLines = memberships.Count == 0
-				? L.T("In no band")
+			var groupLines = memberships.Count == 0
+				? L.T("In no group")
 				: string.Join("\n", memberships.Select(MembershipLine));
 			var lines = new (string Label, string Value)[]
 			{
 				(L.T("Username"), "@" + member.UserName),
 				(L.T("Status"), string.Join(" · ", status)),
 				(L.T("Last login"), member.LastLogin is { } last ? last.ToLocalTime().ToString("g") : L.T("Never")),
-				(L.T("Memberships"), bandLines),
+				(L.T("Memberships"), groupLines),
 			};
 
 			return DetailsGrid(lines);
@@ -916,14 +916,14 @@ namespace Lyrious.UILib.Setlists
 		/// About a band, as labelled lines: its members (how many, and how many only invited), songs in
 		/// its songbook, setlists, and sessions (with the last one's date).
 		/// </summary>
-		private Control BandDetails(GroupSummary band)
+		private Control GroupDetails(GroupSummary group)
 		{
-			var bandPeople = bandMembers.GetValueOrDefault(band.Id) ?? [];
-			var invited = bandPeople.Count(member => !member.Approved);
-			var people = band.IsPrivate
+			var groupPeople = groupMembers.GetValueOrDefault(group.Id) ?? [];
+			var invited = groupPeople.Count(member => !member.Approved);
+			var people = group.IsPrivate
 				? L.T("Only you (private)")
-				: invited > 0 ? L.T("{0} ({1} invited)", bandPeople.Count, invited) : bandPeople.Count.ToString();
-			var content = bandContent.GetValueOrDefault(band.Id);
+				: invited > 0 ? L.T("{0} ({1} invited)", groupPeople.Count, invited) : groupPeople.Count.ToString();
+			var content = groupContent.GetValueOrDefault(group.Id);
 			string Count(int? value) => value?.ToString() ?? "–";
 			var sessions = content is { LastSession: { } last }
 				? L.T("{0} · last {1:d}", content.Sessions, last.ToLocalTime())
@@ -959,12 +959,12 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>A band and the member's place in it, e.g. "The Band · admin · invited".</summary>
 		private static string MembershipLine(Membership membership)
 		{
-			if (membership.Band.IsPrivate)
+			if (membership.Group.IsPrivate)
 			{
-				return L.T("{0} (private)", membership.Band.Name);
+				return L.T("{0} (private)", membership.Group.Name);
 			}
 
-			var parts = new List<string> { membership.Band.Name, RoleName(membership.Member.Role) };
+			var parts = new List<string> { membership.Group.Name, RoleName(membership.Member.Role) };
 			if (!membership.Member.Approved)
 			{
 				parts.Add(L.T("invited"));
@@ -1094,7 +1094,7 @@ namespace Lyrious.UILib.Setlists
 			json.Click += (_, _) => _ = ExportAsync(false);
 			sqlite.Click += (_, _) => _ = ExportAsync(true);
 			var label = new TextBlock { Text = L.T("Export all data:"), VerticalAlignment = VerticalAlignment.Center };
-			ToolTip.SetTip(label, L.T("Members (without their passwords), bands, memberships, songbooks, songs, setlists, song settings, sessions and release notes, removed ones too."));
+			ToolTip.SetTip(label, L.T("Members (without their passwords), groups, memberships, songbooks, songs, setlists, song settings, sessions and release notes, removed ones too."));
 			return new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 6, Children = { label, json, sqlite, message } };
 		}
 

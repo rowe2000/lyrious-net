@@ -45,5 +45,5 @@ it when asked) and choose what it does on the lyrics page:
 
 ## Editing in place
 
-Click a name (a setlist, a band, a member) to change it. Enter or ✓ saves; Escape or clicking
+Click a name (a setlist, a group, a member) to change it. Enter or ✓ saves; Escape or clicking
 elsewhere cancels.

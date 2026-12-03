@@ -19,9 +19,9 @@ namespace Lyrious.UILib
 		[
 			new(new DateTime(2026, 11, 18), "0.9",
 			[
-				L.T("Your private band: every member has one, to keep songs and setlists of their own without joining a band."),
-				L.T("Band and Setlist pages show your bands and setlists as buttons to pick from; click a name to rename it."),
-				L.T("The songbook lets you switch between your private songbook and your band's."),
+				L.T("Your private group: every member has one, to keep songs and setlists of their own without joining a group."),
+				L.T("Group and Setlist pages show your groups and setlists as buttons to pick from; click a name to rename it."),
+				L.T("The songbook lets you switch between your private songbook and your group's."),
 				L.T("A '|' in the lyrics marks a new bar, like [+1], so the lyrics scroll in time."),
 				L.T("Chord grid: chords in bar columns over the words; turn it on with the grid button on the lyrics page."),
 				L.T("Spotify and YouTube songs play inside the app, in a small player under the media button, and stop at the song's end."),

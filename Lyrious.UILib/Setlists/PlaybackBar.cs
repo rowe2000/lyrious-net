@@ -99,12 +99,12 @@ namespace Lyrious.UILib.Setlists
 				VerticalAlignment = VerticalAlignment.Center,
 			},
 		};
-		private readonly LongClickToggleButton bandSync = new()
+		private readonly LongClickToggleButton groupSync = new()
 		{
 			Content = new Path
 			{
 				// The band (as on the left drawer's Band item): band sync.
-				Data = Geometry.Parse(AppIcons.Band),
+				Data = Geometry.Parse(AppIcons.Group),
 				StrokeThickness = 2,
 				StrokeLineCap = PenLineCap.Round,
 				StrokeJoin = PenLineJoin.Round,
@@ -155,13 +155,13 @@ namespace Lyrious.UILib.Setlists
 		private readonly DispatcherTimer swipeSettle = new() { Interval = TimeSpan.FromMilliseconds(250) };
 
 		/// <summary>Raised when the user turns band sync on (true) or off (false).</summary>
-		public event Action<bool>? BandSyncToggled;
+		public event Action<bool>? GroupSyncToggled;
 
 		/// <summary>
 		/// Raised on a longclick of the band icon: band sync on, sending this member's setlist and song to
-		/// the band (instead of taking the band's). The band icon isn't toggled; call <see cref="SetBandSync"/>.
+		/// the band (instead of taking the band's). The band icon isn't toggled; call <see cref="SetGroupSync"/>.
 		/// </summary>
-		public event Action? BandSyncSendRequested;
+		public event Action? GroupSyncSendRequested;
 
 		/// <summary>Raised when the user wants the lyrics back at the start of the song.</summary>
 		public event Action? RestartRequested;
@@ -216,15 +216,15 @@ namespace Lyrious.UILib.Setlists
 			SetNextSong(null);
 
 			// Band sync: checked, it's filled with the highlight colour (the toggle's own checked look).
-			ToolbarSize(bandSync);
-			ShowBandSync();
-			bandSync.LongClick += () => BandSyncSendRequested?.Invoke();
-			bandSync.IsCheckedChanged += (_, _) =>
+			ToolbarSize(groupSync);
+			ShowGroupSync();
+			groupSync.LongClick += () => GroupSyncSendRequested?.Invoke();
+			groupSync.IsCheckedChanged += (_, _) =>
 			{
-				ShowBandSync();
-				if (!settingBandSync)
+				ShowGroupSync();
+				if (!settingGroupSync)
 				{
-					BandSyncToggled?.Invoke(bandSync.IsChecked == true);
+					GroupSyncToggled?.Invoke(groupSync.IsChecked == true);
 				}
 			};
 
@@ -233,7 +233,7 @@ namespace Lyrious.UILib.Setlists
 			DockPanel.SetDock(restart, Dock.Right);
 			// The bar counter between back to start and band sync (docked from the right edge in, as they are).
 			DockPanel.SetDock(barCounter, Dock.Right);
-			DockPanel.SetDock(bandSync, Dock.Right);
+			DockPanel.SetDock(groupSync, Dock.Right);
 			// The MIDI setup, just left of the band icon (while MIDI is on, here or on another device).
 			DockPanel.SetDock(midi, Dock.Right);
 			midi.Margin = new Thickness(4, 0, 0, 0);
@@ -263,7 +263,7 @@ namespace Lyrious.UILib.Setlists
 				ShowNext();
 			};
 			barTimer.Tick += (_, _) => ShowBarAndBeat();
-			var row = new DockPanel { Children = { playPause, restart, barCounter, bandSync, midi, nextSlot } };
+			var row = new DockPanel { Children = { playPause, restart, barCounter, groupSync, midi, nextSlot } };
 
 			// The media file's progress above the buttons, while one plays: slower and faster at the left,
 			// lower and higher at the right, the time played and the length beside the bar.
@@ -631,35 +631,35 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		/// <summary>The band sync button, e.g. for a popup about it.</summary>
-		public Control BandSyncButton => bandSync;
+		public Control GroupSyncButton => groupSync;
 
-		/// <summary>Shows whether band sync is on, without raising <see cref="BandSyncToggled"/>.</summary>
-		public void SetBandSync(bool on)
+		/// <summary>Shows whether band sync is on, without raising <see cref="GroupSyncToggled"/>.</summary>
+		public void SetGroupSync(bool on)
 		{
-			if ((bandSync.IsChecked == true) == on)
+			if ((groupSync.IsChecked == true) == on)
 			{
 				return;
 			}
 
-			settingBandSync = true;
-			bandSync.IsChecked = on;
-			settingBandSync = false;
+			settingGroupSync = true;
+			groupSync.IsChecked = on;
+			settingGroupSync = false;
 		}
 
-		// Set while SetBandSync changes the toggle, so it isn't reported as the user's change.
-		private bool settingBandSync;
+		// Set while SetGroupSync changes the toggle, so it isn't reported as the user's change.
+		private bool settingGroupSync;
 
 		/// <summary>The band icon's colour (readable on the highlight when on) and its description.</summary>
-		private void ShowBandSync()
+		private void ShowGroupSync()
 		{
-			var on = bandSync.IsChecked == true;
-			var icon = bandSync.Content is Viewbox { Child: Path inBox } ? inBox : (Path)bandSync.Content!;
+			var on = groupSync.IsChecked == true;
+			var icon = groupSync.Content is Viewbox { Child: Path inBox } ? inBox : (Path)groupSync.Content!;
 			icon.Bind(Shape.StrokeProperty, icon.GetResourceObservable(on ? "ToggleButtonForegroundChecked" : LyriousTheme.ForegroundBrush));
 			var description = on
-				? L.T("Band sync is on: following and sending the band's song, setlist and play/stop. Tap to turn off; hold to send your setlist and song to the band.")
-				: L.T("Band sync is off: not following or sending the band's song, setlist and play/stop. Tap to turn on and take the band's; hold to turn on and send yours.");
-			ToolTip.SetTip(bandSync, description);
-			Avalonia.Automation.AutomationProperties.SetName(bandSync, on ? L.T("Band sync on") : L.T("Band sync off"));
+				? L.T("Group sync is on: following and sending the group's song, setlist and play/stop. Tap to turn off; hold to send your setlist and song to the group.")
+				: L.T("Group sync is off: not following or sending the group's song, setlist and play/stop. Tap to turn on and take the group's; hold to turn on and send yours.");
+			ToolTip.SetTip(groupSync, description);
+			Avalonia.Automation.AutomationProperties.SetName(groupSync, on ? L.T("Group sync on") : L.T("Group sync off"));
 		}
 
 		/// <summary>Shows play or pause, for whether the lyrics are scrolling.</summary>

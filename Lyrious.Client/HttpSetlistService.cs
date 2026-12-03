@@ -482,7 +482,7 @@ public sealed class HttpSetlistService : ISetlistService
         var members = current.All("member").ToDictionary(EntityCache.IdOf);
         var songbooks = live("songbook").ToDictionary(EntityCache.IdOf);
         var setlists = live("setlist").ToDictionary(EntityCache.IdOf);
-        string BandName(Guid? groupId) => groupId is { } id && groups.TryGetValue(id, out var group) ? Text(group, "name") : "";
+        string GroupName(Guid? groupId) => groupId is { } id && groups.TryGetValue(id, out var group) ? Text(group, "name") : "";
 
         var changes = new List<Change>();
 
@@ -492,12 +492,12 @@ public sealed class HttpSetlistService : ISetlistService
             if (IdField(membership, "memberId") == memberId)
             {
                 // Added to a band (invited, or a new one of their own made elsewhere).
-                changes.Add(new Change(ChangeKind.Band, BandName(groupId), BandName(groupId), true, Time(membership, "createdAt")!.Value));
+                changes.Add(new Change(ChangeKind.Group, GroupName(groupId), GroupName(groupId), true, Time(membership, "createdAt")!.Value));
             }
             else
             {
                 var name = IdField(membership, "memberId") is { } other && members.TryGetValue(other, out var member) ? Text(member, "name") : "";
-                changes.Add(new Change(ChangeKind.Member, name.Length > 0 ? name : L.T("A new member"), BandName(groupId), true, Time(membership, "createdAt")!.Value));
+                changes.Add(new Change(ChangeKind.Member, name.Length > 0 ? name : L.T("A new member"), GroupName(groupId), true, Time(membership, "createdAt")!.Value));
             }
         }
 
@@ -514,7 +514,7 @@ public sealed class HttpSetlistService : ISetlistService
 
         foreach (var (id, setlist) in setlists)
         {
-            var band = BandName(IdField(setlist, "groupId"));
+            var group = GroupName(IdField(setlist, "groupId"));
             // (The songbook shown as a setlist isn't one of the band's setlists.)
             if (Mine("setlist", setlist) || setlist["isHidden"] is JsonValue hidden && hidden.TryGetValue<bool>(out var isHidden) && isHidden)
             {
@@ -523,24 +523,24 @@ public sealed class HttpSetlistService : ISetlistService
 
             if (Time(setlist, "createdAt") is { } created && created > since)
             {
-                changes.Add(new Change(ChangeKind.Setlist, Text(setlist, "name"), band, true, created));
+                changes.Add(new Change(ChangeKind.Setlist, Text(setlist, "name"), group, true, created));
             }
             else if (new[] { Time(setlist, "changedAt"), changedSetlists.TryGetValue(id, out var itemsChanged) ? itemsChanged : null }.Max() is { } changed && changed > since)
             {
-                changes.Add(new Change(ChangeKind.Setlist, Text(setlist, "name"), band, false, changed));
+                changes.Add(new Change(ChangeKind.Setlist, Text(setlist, "name"), group, false, changed));
             }
         }
 
         foreach (var song in live("song").Where(song => !Mine("song", song)))
         {
-            var band = IdField(song, "songbookId") is { } bookId && songbooks.TryGetValue(bookId, out var book) ? BandName(IdField(book, "groupId")) : "";
+            var group = IdField(song, "songbookId") is { } bookId && songbooks.TryGetValue(bookId, out var book) ? GroupName(IdField(book, "groupId")) : "";
             if (Time(song, "createdAt") is { } created && created > since)
             {
-                changes.Add(new Change(ChangeKind.Song, Text(song, "name"), band, true, created));
+                changes.Add(new Change(ChangeKind.Song, Text(song, "name"), group, true, created));
             }
             else if (Time(song, "changedAt") is { } changed && changed > since)
             {
-                changes.Add(new Change(ChangeKind.Song, Text(song, "name"), band, false, changed));
+                changes.Add(new Change(ChangeKind.Song, Text(song, "name"), group, false, changed));
             }
         }
 
@@ -1363,7 +1363,7 @@ public sealed class HttpSetlistService : ISetlistService
         var current = await CacheAsync();
         if (MembershipOf(current, groupId, memberId) != null)
         {
-            throw new InvalidOperationException(L.T("They're in the band already."));
+            throw new InvalidOperationException(L.T("They're in the group already."));
         }
 
         current.Create("membership", Node(new MembershipDto(Guid.NewGuid(), member, invited, groupId, memberId, Removed: false), ClientJsonContext.Default.MembershipDto));
@@ -1507,7 +1507,7 @@ public sealed class HttpSetlistService : ISetlistService
     public async Task SetMemberRoleAsync(Guid groupId, Guid memberId, GroupRole role, CancellationToken cancellationToken = default)
     {
         var current = await CacheAsync();
-        var membership = MembershipOf(current, groupId, memberId) ?? throw new InvalidOperationException(L.T("They're no longer in the band."));
+        var membership = MembershipOf(current, groupId, memberId) ?? throw new InvalidOperationException(L.T("They're no longer in the group."));
         current.Update("membership", membership.Id, new JsonObject { ["roleEnum"] = (int)role });
         Queued(current);
     }
@@ -1857,7 +1857,7 @@ public sealed class HttpSetlistService : ISetlistService
                        .Where(book => book.GroupId == groupId)
                        .OrderBy(book => book.Name, StringComparer.CurrentCultureIgnoreCase)
                        .FirstOrDefault()
-                       ?? throw new InvalidOperationException(L.T("The band has no songbook."));
+                       ?? throw new InvalidOperationException(L.T("The group has no songbook."));
 
         // The server keeps at most 100 characters of name and 5000 of lyrics.
         var now = DateTime.Now;

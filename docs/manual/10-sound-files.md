@@ -9,7 +9,7 @@ link. They show as icons beside the pencil on the lyrics page, and in the song l
 - Paste one with Ctrl/⌘+V on the lyrics page.
 - Use the media buttons beside the pencil, or the song editor.
 
-Sound files are kept on your device and on the server, so the band's other devices can fetch them.
+Sound files are kept on your device and on the server, so the group's other devices can fetch them.
 
 ## Playing along
 
@@ -50,7 +50,7 @@ A sound file's menu has **Waveform: start, stop and tempo…**:
 
 ## Sound files page
 
-**Sound files** in the menu lists the sound files on this device, newest first, and the band's files
+**Sound files** in the menu lists the sound files on this device, newest first, and the group's files
 that are only on the server. Each has a play button and a progress bar you can drag along. A file
 that isn't on this device yet has a download button (the circular arrows).
 

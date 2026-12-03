@@ -69,9 +69,9 @@ namespace Lyrious.UILib.Setlists
 
 		/// <param name="members">Each band's members, keyed by group id.</param>
 		/// <param name="selectedGroupId">The band to show selected (e.g. the one just managed); else the joined one.</param>
-		/// <param name="singleBand">Only the selected band: no adding another.</param>
+		/// <param name="singleGroup">Only the selected band: no adding another.</param>
 		/// <param name="embedded">Only the selected band's members (their rows and inviting), to put inside another page: no page, header or card.</param>
-		public GroupsView(IReadOnlyList<GroupSummary> groups, IReadOnlyDictionary<Guid, IReadOnlyList<GroupMember>> members, Guid? currentGroupId, Guid? selectedGroupId = null, bool singleBand = false, bool embedded = false)
+		public GroupsView(IReadOnlyList<GroupSummary> groups, IReadOnlyDictionary<Guid, IReadOnlyList<GroupMember>> members, Guid? currentGroupId, Guid? selectedGroupId = null, bool singleGroup = false, bool embedded = false)
 		{
 			this.embedded = embedded;
 			this.members = members;
@@ -87,18 +87,18 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			// "+" reveals a name box above the list; Add (or Enter) creates the band.
-			var (addButton, nameRow) = PageLayout.AddByName(L.T("Add band"), L.T("Name of the new band"), name => GroupCreateRequested?.Invoke(name));
+			var (addButton, nameRow) = PageLayout.AddByName(L.T("Add group"), L.T("Name of the new group"), name => GroupCreateRequested?.Invoke(name));
 
 			// Scrolls: the details can be long in a big band.
 			var column = new StackPanel { Spacing = 16, Children = { nameRow, details } };
 
 			Content = PageLayout.Page(
-				L.T("Band"),
+				L.T("Group"),
 				new ScrollViewer { Content = column, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled },
-				subtitle: current == null ? L.T("Choose a band") : null,
-				titleAction: singleBand ? null : addButton,
+				subtitle: current == null ? L.T("Choose a group") : null,
+				titleAction: singleGroup ? null : addButton,
 				closable: true,
-				icon: AppIcons.Band);
+				icon: AppIcons.Group);
 		}
 
 		private IReadOnlyList<GroupMember> MembersOf(GroupSummary group) => members.GetValueOrDefault(group.Id) ?? [];
@@ -108,13 +108,13 @@ namespace Lyrious.UILib.Setlists
 
 		private Control Details(GroupSummary group)
 		{
-			var bandMembers = MembersOf(group);
-			var me = bandMembers.FirstOrDefault(member => member.IsMe);
+			var groupMembers = MembersOf(group);
+			var me = groupMembers.FirstOrDefault(member => member.IsMe);
 			// The private band has only its member in it, and nothing to manage: no invites, roles or delete.
 			// A site manager manages every band but private ones (see IAuthService.IsSiteManager).
 			var isAdmin = (me?.Role == GroupRole.Admin || App.AuthService.IsSiteManager) && !group.IsPrivate;
 			var joined = group.Id == currentGroupId;
-			var admins = bandMembers.Count(member => member.Role == GroupRole.Admin);
+			var admins = groupMembers.Count(member => member.Role == GroupRole.Admin);
 
 			// The band's name and the member's place in it; Join and (admins) delete at the right.
 			var status = new List<string> { joined ? "Joined" : L.T("Not joined") };
@@ -136,9 +136,9 @@ namespace Lyrious.UILib.Setlists
 			// Join only for the band's own members (a site manager looking at another band has none).
 			if (!joined && me != null)
 			{
-				// The note of the joined band (♩) before the text: joining makes it the current one.
-				var joinNote = PageLayout.Note();
-				joinNote.Margin = new Thickness(-4, -4, 4, -4);
+				// The play icon of the joined band before the text: joining makes it the current one.
+				var joinIcon = PageLayout.PlayIcon();
+				joinIcon.Margin = new Thickness(-4, -4, 4, -4);
 				var join = new Button
 				{
 					Content = new StackPanel
@@ -146,7 +146,7 @@ namespace Lyrious.UILib.Setlists
 						Orientation = Orientation.Horizontal,
 						Children =
 						{
-							joinNote,
+							joinIcon,
 							new TextBlock { Text = me is { Approved: false } ? L.T("Accept and join") : L.T("Join"), VerticalAlignment = VerticalAlignment.Center },
 						},
 					},
@@ -163,7 +163,7 @@ namespace Lyrious.UILib.Setlists
 			{
 				actions.Children.Add(PageLayout.DeleteButton(
 					L.T("Delete {0}", group.Name),
-					L.T("Delete the band {0}? Its members, setlists and songs go with it.", group.Name),
+					L.T("Delete the group {0}? Its members, setlists and songs go with it.", group.Name),
 					() => GroupDeleteRequested?.Invoke(group)));
 			}
 
@@ -190,7 +190,7 @@ namespace Lyrious.UILib.Setlists
 			};
 
 			var memberRows = new StackPanel { Spacing = 6 };
-			foreach (var member in bandMembers)
+			foreach (var member in groupMembers)
 			{
 				memberRows.Children.Add(MemberRow(group, member, isAdmin, lastAdmin: member.Role == GroupRole.Admin && admins <= 1));
 			}
@@ -278,7 +278,7 @@ namespace Lyrious.UILib.Setlists
 				role.SelectedIndex = (int)member.Role;
 				if (lastAdmin)
 				{
-					ToolTip.SetTip(role, L.T("The band's only admin stays one; make someone else admin first."));
+					ToolTip.SetTip(role, L.T("The group's only admin stays one; make someone else admin first."));
 				}
 
 				role.SelectionChanged += (_, _) =>
@@ -536,7 +536,7 @@ namespace Lyrious.UILib.Setlists
 				},
 				HorizontalAlignment = HorizontalAlignment.Left,
 			};
-			ToolTip.SetTip(open, L.T("Makes an account for someone who has none yet, and invites them to the band. They're sent their username and how to set their own password, by email or SMS."));
+			ToolTip.SetTip(open, L.T("Makes an account for someone who has none yet, and invites them to the group. They're sent their username and how to set their own password, by email or SMS."));
 			var name = new TextBox { PlaceholderText = L.T("Their name") };
 			var userName = new TextBox { PlaceholderText = L.T("Username") };
 			var email = new TextBox { PlaceholderText = L.T("Their email or phone number") };

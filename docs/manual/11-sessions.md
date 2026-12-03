@@ -2,18 +2,18 @@
 
 ## Sessions
 
-**Sessions** in the menu lists what the band has played: one session a day, with the songs played,
+**Sessions** in the menu lists what the group has played: one session a day, with the songs played,
 each with its tempo, key, length and who led it (the conductor), and the setlists they were played
 from.
 
 ## Recording sessions
 
 Turn on **Settings › Recording › Record sessions** on a device with a microphone or sound input. The
-device then records the band from logging in until logging out (or changing band), in one sound file
+device then records the group from logging in until logging out (or changing group), in one sound file
 for the session. Each song played marks its place in the recording.
 
 - The first time, the device may ask to allow the microphone.
-- Recordings are kept on the server too, so the whole band can hear them.
+- Recordings are kept on the server too, so the whole group can hear them.
 - A recording without any song played in it isn't kept.
 - While the device records, the play toolbar shows a red **REC** label beside the next song.
 - The song being recorded shows a red recording mark in Sessions.

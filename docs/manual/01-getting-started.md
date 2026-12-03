@@ -19,7 +19,7 @@ your password. The username you last logged in with is filled in.
 - **Create an account** makes a new account.
 - **Forgot my password?** sends you a code by email (or by SMS, if your phone number is verified) to
   set a new password.
-- A band admin can also create an account for you. You then get your username by email or SMS, and
+- A group admin can also create an account for you. You then get your username by email or SMS, and
   set your own password with **Forgot my password?**
 
 ## Using Lyrious without an account
@@ -28,7 +28,7 @@ Close the login form with ✕ to go on without logging in. Your songs and setlis
 this device only, and come along into your account when you log in later. Changes wait on the device
 ("Not logged in: changes wait on this device") and are sent once you log in.
 
-Bands, band sync, syncing, sound files and the profile need an account. They say so in a small popup
+Groups, group sync, syncing, sound files and the profile need an account. They say so in a small popup
 with a way to log in.
 
 > On a device where you have logged in before, closing the login form goes on with the songs and
@@ -38,7 +38,7 @@ with a way to log in.
 
 1. Log in, or close the login form to try Lyrious on its own.
 2. Open the **menu** on the left (swipe in from the left edge, or press the button in the top-left
-   corner) and choose a **band**, or create one. See [Bands](03-bands.md).
+   corner) and choose a **group**, or create one. See [Groups](03-groups.md).
 3. Add songs to the **songbook**: write them, find them online, or import them. See
    [The songbook](04-songbook.md) and [Finding and importing songs](09-finding-and-importing.md).
 4. Make a **setlist** for your next gig. See [Setlists](05-setlists.md).

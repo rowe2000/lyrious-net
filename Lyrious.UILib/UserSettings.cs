@@ -40,10 +40,10 @@ namespace Lyrious.UILib
 			SettingKeys.MidiExpressions,
 			SettingKeys.MidiCommands,
 			SettingKeys.MidiRoutes,
-			SettingKeys.BandSyncSetlist,
-			SettingKeys.BandSyncSong,
-			SettingKeys.BandSyncPlayback,
-			SettingKeys.BandSyncPosition,
+			SettingKeys.GroupSyncSetlist,
+			SettingKeys.GroupSyncSong,
+			SettingKeys.GroupSyncPlayback,
+			SettingKeys.GroupSyncPosition,
 		];
 
 		/// <summary>How long after the last change it's sent.</summary>

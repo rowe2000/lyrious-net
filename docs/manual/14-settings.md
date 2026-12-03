@@ -10,10 +10,10 @@ The sections open and close with a click on their heading; opening one closes th
 Each setting shows at its right where it's kept:
 
 - **Device**: this device only (e.g. full screen, recording).
-- **User**: yours, the same on all your devices (e.g. the theme, band sync).
-- **Band**: the band's, the same for all its members.
+- **User**: yours, the same on all your devices (e.g. the theme, group sync).
+- **Group**: the group's, the same for all its members.
 
-The **Device**, **User** and **Band** filters at the top show only those settings.
+The **Device**, **User** and **Group** filters at the top show only those settings.
 
 ## The sections
 
@@ -29,12 +29,12 @@ The **Device**, **User** and **Band** filters at the top show only those setting
 - **Count my transpose as a capo**: + moves the capo up instead of the chords.
 - **Bar counter**: shows the bar and beat in the play toolbar.
 
-**Band sync**: what follows the band (setlist, song, play and stop, place in the song). See
-[Band sync](07-band-sync.md).
+**Group sync**: what follows the group (setlist, song, play and stop, place in the song). See
+[Group sync](07-group-sync.md).
 
 **Colors**: the highlight colour, the chords' colour and the headings' colours.
 
-**Band settings**: settings shared by the band, such as its lyrics header, and **Full screen** for
+**Group settings**: settings shared by the group, such as its lyrics header, and **Full screen** for
 this device.
 
 **Recording**: **Record sessions** on this device. See [Sessions and recording](11-sessions.md).

@@ -439,7 +439,7 @@ public class AuthController(
 		repo.SetIdentity(User.Identity);
 		if (!repo.IsAdminOf(model.GroupId) || repo.FindGroup(model.GroupId) is not { IsPrivate: false } group)
 		{
-			return StatusCode(StatusCodes.Status403Forbidden, "Only the band's admins can make accounts for it.");
+			return StatusCode(StatusCodes.Status403Forbidden, "Only the group's admins can make accounts for it.");
 		}
 
 		var userName = model.UserName.Trim();
@@ -503,7 +503,7 @@ public class AuthController(
 			return BadRequest(result.Errors);
 		}
 
-		var inviter = !string.IsNullOrWhiteSpace(repo.Me?.Name) ? repo.Me.Name : repo.Me?.UserName ?? AccountTexts.T(language, "A band admin");
+		var inviter = !string.IsNullOrWhiteSpace(repo.Me?.Name) ? repo.Me.Name : repo.Me?.UserName ?? AccountTexts.T(language, "A group admin");
 		// Where the caller reached the API is where the web app is, too.
 		var appUrl = $"{Request.Scheme}://{Request.Host}{Request.PathBase}/app/";
 		try
@@ -522,7 +522,7 @@ public class AuthController(
 				await emailSender.SendAsync(
 					email!,
 					AccountTexts.T(language, "{0} invites you to {1} on Lyrious", inviter, group.Name),
-					AccountTexts.T(language, "Hi {0},\n\n{1} has made you an account on Lyrious and invites you to the band {2}, where the band keeps its setlists and lyrics.\n\nYour username: {3}\n\nTo start, set your password: open {4}, choose \"Forgot my password?\" and enter your username or this email address. You'll be emailed a code to set it with. Then log in and join {2}.\n\nIf you don't know who this is from, you can ignore this email.", name, inviter, group.Name, userName, appUrl),
+					AccountTexts.T(language, "Hi {0},\n\n{1} has made you an account on Lyrious and invites you to the group {2}, where the group keeps its setlists and lyrics.\n\nYour username: {3}\n\nTo start, set your password: open {4}, choose \"Forgot my password?\" and enter your username or this email address. You'll be emailed a code to set it with. Then log in and join {2}.\n\nIf you don't know who this is from, you can ignore this email.", name, inviter, group.Name, userName, appUrl),
 					cancellationToken);
 			}
 		}

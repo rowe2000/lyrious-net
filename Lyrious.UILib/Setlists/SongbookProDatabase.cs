@@ -7,13 +7,13 @@ using System.Threading.Tasks;
 namespace Lyrious.UILib.Setlists
 {
 	/// <summary>A band in SongbookPro's songs.db (a group): its name, and its library's songs and sets.</summary>
-	public sealed record SongbookProBand(string Name, SongbookProBackup Backup);
+	public sealed record SongbookProGroup(string Name, SongbookProBackup Backup);
 
 	/// <summary>What songs.db holds: the member's own songs and sets, and each band's (group's).</summary>
-	public sealed record SongbookProDatabase(SongbookProBackup Private, IReadOnlyList<SongbookProBand> Bands);
+	public sealed record SongbookProDatabase(SongbookProBackup Private, IReadOnlyList<SongbookProGroup> Groups);
 
 	/// <summary>How importing songs.db went: into the private songbook, and into each band (and whether that band was made for it).</summary>
-	public sealed record SongbookProDatabaseResult(SongbookProImportResult Private, IReadOnlyList<(string Band, bool Created, SongbookProImportResult Result)> Bands);
+	public sealed record SongbookProDatabaseResult(SongbookProImportResult Private, IReadOnlyList<(string Group, bool Created, SongbookProImportResult Result)> Groups);
 
 	public static partial class SongbookProImport
 	{
@@ -69,7 +69,7 @@ namespace Lyrious.UILib.Setlists
 				.ToDictionary(group => group.Key, group => Map(group.First().GetValueOrDefault("r")));
 			var groupSets = db.Rows("groups_sets");
 			var groupSetItems = db.Rows("groups_set_items");
-			var bands = new List<SongbookProBand>();
+			var groups = new List<SongbookProGroup>();
 			foreach (var org in db.Rows("groups_orgs"))
 			{
 				var name = (org.GetValueOrDefault("name") as string ?? "").Trim();
@@ -132,10 +132,10 @@ namespace Lyrious.UILib.Setlists
 					});
 				}
 
-				bands.Add(new SongbookProBand(name.Length > 0 ? name : "SongbookPro band", FromJson(new JsonObject { ["songs"] = songs, ["sets"] = sets }, options)));
+				groups.Add(new SongbookProGroup(name.Length > 0 ? name : "SongbookPro group", FromJson(new JsonObject { ["songs"] = songs, ["sets"] = sets }, options)));
 			}
 
-			return new SongbookProDatabase(privateBackup, bands);
+			return new SongbookProDatabase(privateBackup, groups);
 		}
 
 		/// <summary>
@@ -150,16 +150,16 @@ namespace Lyrious.UILib.Setlists
 				?? throw new InvalidOperationException(Localization.L.T("Your private songbook couldn't be found."));
 			var privateResult = await ImportAsync(service, privateGroup.Id, database.Private, options);
 
-			var bands = new List<(string, bool, SongbookProImportResult)>();
-			foreach (var band in database.Bands)
+			var importedGroups = new List<(string, bool, SongbookProImportResult)>();
+			foreach (var databaseGroup in database.Groups)
 			{
-				var group = groups.FirstOrDefault(group => !group.IsPrivate && string.Equals(group.Name.Trim(), band.Name, StringComparison.CurrentCultureIgnoreCase));
+				var group = groups.FirstOrDefault(group => !group.IsPrivate && string.Equals(group.Name.Trim(), databaseGroup.Name, StringComparison.CurrentCultureIgnoreCase));
 				var created = group == null;
-				group ??= await service.CreateGroupAsync(band.Name);
-				bands.Add((group.Name, created, await ImportAsync(service, group.Id, band.Backup, options)));
+				group ??= await service.CreateGroupAsync(databaseGroup.Name);
+				importedGroups.Add((group.Name, created, await ImportAsync(service, group.Id, databaseGroup.Backup, options)));
 			}
 
-			return new SongbookProDatabaseResult(privateResult, bands);
+			return new SongbookProDatabaseResult(privateResult, importedGroups);
 		}
 
 		/// <summary>A songs.db row as a backup's JSON object: its columns, numbers as numbers and text as text (blobs left out).</summary>
