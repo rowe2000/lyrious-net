@@ -52,6 +52,9 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Raised when the player starts or stops playing (play or pause pressed in it, or the song ended).</summary>
 		public event Action<bool>? PlayingChanged;
 
+		/// <summary>Raised when a link starts in the player or the player is taken away (its media button shows it on or off).</summary>
+		public event Action? SourceChanged;
+
 		// Asks the player's page now and then whether it plays (the page doesn't say so by itself).
 		private readonly Avalonia.Threading.DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(500) };
 		private bool asking;
@@ -136,6 +139,7 @@ namespace Lyrious.UILib.Setlists
 			Children.Add(view);
 			Place(shown: true);
 			watch.Start();
+			SourceChanged?.Invoke();
 		}
 
 		/// <summary>Puts the player out of sight; the song plays on.</summary>
@@ -144,6 +148,7 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Takes the player away, which stops the song.</summary>
 		public void Stop()
 		{
+			var had = web != null;
 			watch.Stop();
 			Children.Clear();
 			web = null;
@@ -154,6 +159,11 @@ namespace Lyrious.UILib.Setlists
 			{
 				IsPlaying = false;
 				PlayingChanged?.Invoke(false);
+			}
+
+			if (had)
+			{
+				SourceChanged?.Invoke();
 			}
 		}
 

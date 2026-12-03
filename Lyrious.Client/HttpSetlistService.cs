@@ -779,8 +779,9 @@ public sealed class HttpSetlistService : ISetlistService
             }
         }
 
-        // Not joined to any (existing) group: join the first, so the band shown is the one followed live.
-        if (groups.FirstOrDefault() is not { } first)
+        // Not joined to any (existing) group: join the first by name (not the private one just for being
+        // listed first), so the band shown is the one followed live.
+        if (groups.OrderBy(group => group.Name, StringComparer.CurrentCultureIgnoreCase).FirstOrDefault() is not { } first)
         {
             return null;
         }
@@ -793,7 +794,8 @@ public sealed class HttpSetlistService : ISetlistService
     {
         var current = await CacheAsync();
         return Live(current, "group", ClientJsonContext.Default.GroupDto)
-            .OrderBy(group => group.Name, StringComparer.CurrentCultureIgnoreCase)
+            .OrderByDescending(group => group.IsPrivate)
+            .ThenBy(group => group.Name, StringComparer.CurrentCultureIgnoreCase)
             .Select(ToSummary)
             .ToArray();
     }

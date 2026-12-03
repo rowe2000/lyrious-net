@@ -11,21 +11,18 @@ using Lyrious.UILib.Localization;
 namespace Lyrious.UILib.Setlists
 {
 	/// <summary>
-	/// The band's setlists: one setlist with its songs (at first the current one), and the band's
-	/// other setlists as buttons above it, flowing left to right; clicking one shows it instead. The
-	/// current setlist is highlighted and has a check. The shown setlist's card has Make current
-	/// (unless it is), add songs and delete; picking a song in it opens the song.
+	/// One of the band's setlists with its songs: the one picked in the menu (which lists them), else the
+	/// current one. Its card has Play (unless it's the current one), add songs and delete; picking a song
+	/// in it opens the song.
 	/// </summary>
 	public sealed class SetlistsView : UserControl
 	{
 		private static string AddIcon => AppIcons.Load("add");
 
-		private readonly IReadOnlyList<SetlistSummary> setlists;
 		private readonly Func<SetlistSummary, Task<IReadOnlyList<SetlistEntry>>> loadEntries;
 		private readonly Guid? currentEntryId;
-		private readonly WrapPanel otherSetlists = new() { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 8 };
 		private readonly ContentControl details = new();
-		private SetlistSummary? shownSetlist;
+		private readonly SetlistSummary? shownSetlist;
 
 		/// <summary>Raised when the user picks a song of the shown setlist.</summary>
 		public event Action<SetlistSummary, SetlistEntry>? SongSelected;
@@ -84,21 +81,17 @@ namespace Lyrious.UILib.Setlists
 			Group = group;
 			CurrentSetlistId = currentSetlistId;
 			this.currentEntryId = currentEntryId;
-			this.setlists = setlists;
 			this.loadEntries = loadEntries;
 
 			// "+" reveals a name box above the list; Add (or Enter) creates the setlist.
 			var (addButton, nameRow) = PageLayout.AddByName(L.T("Add setlist"), L.T("Name of the new setlist"), name => SetlistCreateRequested?.Invoke(name));
 
-			otherSetlists.IsVisible = setlists.Count > 1;
-			// A double-click on a setlist plays it.
-			otherSetlists.AddHandler(PointerPressedEvent, OnSetlistsPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
-			var shown = setlists.FirstOrDefault(setlist => setlist.Id == selectedSetlistId)
+			shownSetlist = setlists.FirstOrDefault(setlist => setlist.Id == selectedSetlistId)
 				?? setlists.FirstOrDefault(setlist => setlist.Id == currentSetlistId)
 				?? setlists.FirstOrDefault();
-			ShowSetlist(shown);
+			details.Content = shownSetlist == null ? null : Details(shownSetlist);
 
-			var column = new StackPanel { Spacing = 16, Children = { nameRow, otherSetlists, details } };
+			var column = new StackPanel { Spacing = 16, Children = { nameRow, details } };
 			if (setlists.Count == 0)
 			{
 				column.Children.Add(new TextBlock { Text = L.T("There are no setlists yet. Add one with +."), Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
@@ -110,50 +103,6 @@ namespace Lyrious.UILib.Setlists
 				titleAction: addButton,
 				closable: true,
 				icon: AppIcons.Setlist);
-		}
-
-		/// <summary>
-		/// Shows the setlist's card and songs (nothing when there's no setlist), and all the other
-		/// setlists (this one highlighted) as buttons above it; clicking another shows that one instead.
-		/// </summary>
-		private void ShowSetlist(SetlistSummary? setlist)
-		{
-			shownSetlist = setlist;
-			details.Content = setlist == null ? null : Details(setlist);
-
-			otherSetlists.Children.Clear();
-			foreach (var other in setlists)
-			{
-				// As wide as the name (and the current setlist's check); the one shown below is highlighted.
-				var button = new Button { Content = PageLayout.RowContent(other.Name, other.Id == CurrentSetlistId), Padding = new Thickness(12, 6), Tag = other };
-				ToolTip.SetTip(button, L.T("Click to show it, double-click to play it"));
-				if (other.Id == setlist?.Id)
-				{
-					button.Classes.Add("accent");
-				}
-				else
-				{
-					button.Click += (_, _) => ShowSetlist(other);
-				}
-
-				otherSetlists.Children.Add(button);
-			}
-		}
-
-		/// <summary>
-		/// A double-click on a setlist's button (see the constructor): plays it, as its Play does (the band's
-		/// current setlist), unless it's the current one already.
-		/// </summary>
-		private void OnSetlistsPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
-		{
-			// The second press of a double-click (the first showed the setlist, making the buttons anew).
-			if (e.ClickCount == 2
-			    && Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Button>(e.Source as Avalonia.Visual, includeSelf: true) is { Tag: SetlistSummary setlist }
-			    && setlist.Id != CurrentSetlistId)
-			{
-				e.Handled = true;
-				SetlistMadeCurrent?.Invoke(setlist);
-			}
 		}
 
 		/// <summary>The setlist's name, whether it's the current one, its tools, and its songs (loaded here).</summary>
@@ -380,7 +329,8 @@ namespace Lyrious.UILib.Setlists
 				L.T("There are no songs in this setlist yet. Add some with +."),
 				rowPadding: SongsView.SongListRowPadding,
 				spacing: SongsView.SongListSpacing,
-				toolsBelow: true);
+				toolsBelow: true,
+				holdMoves: true);
 			// The check tool, then the songs.
 			songs.Content = new DockPanel { Children = { checkRow, list } };
 			// The count follows the search: "12 of 47 songs" while it leaves some out.

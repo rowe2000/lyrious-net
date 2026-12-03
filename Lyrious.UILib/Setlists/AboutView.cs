@@ -58,11 +58,17 @@ namespace Lyrious.UILib.Setlists
 				},
 			};
 
-			Content = PageLayout.Page(
+			// The user manual, in place of this page (its back link returns here).
+			var manual = new Button { Content = L.T("User manual"), VerticalAlignment = VerticalAlignment.Center };
+			ToolTip.SetTip(manual, L.T("How Lyrious works: the user manual, by section"));
+			var page = PageLayout.Page(
 				L.T("About"),
 				new ScrollViewer { Content = column, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled },
+				titleAction: manual,
 				closable: true,
 				icon: AppIcons.About);
+			manual.Click += (_, _) => Content = new ManualView(back: () => Content = page);
+			Content = page;
 
 			if (service != null)
 			{

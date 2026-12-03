@@ -245,7 +245,11 @@ namespace Lyrious.UILib.Setlists
 			timer.Tick += (_, _) =>
 			{
 				timer.Stop();
-				longClick(pointer == null ? null : new HeldPointer(pointer, inWindow));
+				// Not when the list took the finger over to scroll: a short swipe isn't a hold.
+				if (pointer != null && LongClickToggleButton.IsHeldOn(control, pointer))
+				{
+					longClick(new HeldPointer(pointer, inWindow));
+				}
 			};
 			control.AddHandler(PointerPressedEvent, (_, e) =>
 			{
@@ -261,6 +265,8 @@ namespace Lyrious.UILib.Setlists
 					pointer = e.Pointer;
 					slack = e.Pointer.Type == PointerType.Touch ? 10 : 5;
 					inWindow = TopLevel.GetTopLevel(control) is { } window ? e.GetPosition(window) : default;
+					// From the start, also when an earlier press's time still runs.
+					timer.Stop();
 					timer.Start();
 				}
 			}, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -280,7 +286,7 @@ namespace Lyrious.UILib.Setlists
 				}
 			}, RoutingStrategies.Tunnel, handledEventsToo: true);
 			control.AddHandler(PointerReleasedEvent, (_, _) => timer.Stop(), RoutingStrategies.Tunnel, handledEventsToo: true);
-			control.AddHandler(PointerCaptureLostEvent, (_, _) => timer.Stop(), RoutingStrategies.Bubble, handledEventsToo: true);
+			control.AddHandler(PointerCaptureLostEvent, (_, _) => timer.Stop(), RoutingStrategies.Direct | RoutingStrategies.Bubble, handledEventsToo: true);
 			control.DetachedFromVisualTree += (_, _) => timer.Stop();
 		}
 

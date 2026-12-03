@@ -285,6 +285,42 @@ namespace Lyrious.UILib.Setlists
 			Content = PageLayout.Page(L.T("Settings"), new DockPanel { Children = { filter, scroller } }, closable: true, icon: AppIcons.Settings);
 		}
 
+		/// <summary>The names of the page's sections, in its order: those this device and the band (if any) have.</summary>
+		public static IReadOnlyList<string> SectionNames(string? bandName)
+		{
+			var names = new List<string> { L.T("Display"), L.T("Playback"), L.T("Band sync"), L.T("Pedals") };
+			if (PlayRecorder.IsSupported)
+			{
+				names.Add(L.T("Recording"));
+			}
+
+			names.Add("MIDI");
+			names.Add(L.T("Colors"));
+			if (bandName != null)
+			{
+				names.Add(L.T("Band settings · {0}", bandName));
+			}
+
+			return names;
+		}
+
+		/// <summary>The next settings page shows all settings again, wherever they're kept.</summary>
+		public static void ShowAllScopes() => hiddenScopes = [];
+
+		/// <summary>Opens the section with that name (see <see cref="SectionNames"/>) and scrolls to it once the page is laid out.</summary>
+		public void OpenSection(string name)
+		{
+			if (scroller.Content is not StackPanel form
+			    || form.Children.FirstOrDefault(child => child.Tag is FoldBody fold && fold.Key == name) is not { Tag: FoldBody section } body)
+			{
+				return;
+			}
+
+			section.Open();
+			var heading = form.Children[form.Children.IndexOf(body) - 1];
+			Avalonia.Threading.Dispatcher.UIThread.Post(() => FitInView(heading, body), Avalonia.Threading.DispatcherPriority.Background);
+		}
+
 		private readonly ScrollViewer scroller;
 
 		// The first of the capo settings (capo or transpose), to scroll to (see ScrollToCapo).

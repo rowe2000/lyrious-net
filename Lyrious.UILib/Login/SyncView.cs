@@ -11,7 +11,7 @@ using Lyrious.UILib.Localization;
 namespace Lyrious.UILib.Login
 {
 	/// <summary>
-	/// "Sync": whether the data is in sync with the server (and "Sync now"), and which Lyrious server
+	/// "Sync": whether the data is in sync with the server ("Sync now" is in the menu), and which Lyrious server
 	/// (host) the app talks to, checked to be a web address as it's typed. Its ✓ (right after it)
 	/// checks the server answers before switching. A host that
 	/// doesn't answer can still be used: a warning says so, and pressing ✓ again uses it. Something
@@ -34,7 +34,7 @@ namespace Lyrious.UILib.Login
 		public event Action<string>? Saved;
 
 		/// <param name="check">Checks an address (see <see cref="IAuthService.CheckServerAsync"/>).</param>
-		/// <param name="sync">The data sync, to show its status and sync now; null to leave that out.</param>
+		/// <param name="sync">The data sync, to show its status; null to leave that out.</param>
 		public SyncView(string currentHost, Func<string, Task<ServerCheck>> check, ISetlistService? sync = null)
 		{
 			this.sync = sync;
@@ -139,20 +139,6 @@ namespace Lyrious.UILib.Login
 				}
 			};
 
-			var syncNow = new Button { Content = L.T("Sync now"), HorizontalAlignment = HorizontalAlignment.Left };
-			syncNow.Click += async (_, _) =>
-			{
-				syncNow.IsEnabled = false;
-				try
-				{
-					await sync!.SyncNowAsync();
-				}
-				finally
-				{
-					syncNow.IsEnabled = true;
-					ShowStatus();
-				}
-			};
 			problemText.Bind(TextBlock.ForegroundProperty, problemText.GetResourceObservable(LyriousTheme.ErrorBrush));
 
 			var form = new StackPanel
@@ -165,7 +151,7 @@ namespace Lyrious.UILib.Login
 						Spacing = 8,
 						IsVisible = sync != null,
 						Margin = new Thickness(0, 0, 0, 16),
-						Children = { statusTitle, statusText, problemText, syncNow },
+						Children = { statusTitle, statusText, problemText },
 					},
 					// The host, with ✓ right after it to save just that.
 					new StackPanel { Spacing = 4, Children = { new TextBlock { Text = L.T("Host"), FontSize = 13, Opacity = 0.75 }, host } },

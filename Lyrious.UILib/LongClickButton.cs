@@ -15,6 +15,9 @@ namespace Lyrious.UILib
 	{
 		private readonly DispatcherTimer timer = new() { Interval = LongClickToggleButton.Duration };
 
+		// The finger or mouse pressing the button.
+		private IPointer? pointer;
+
 		// The press became a longclick: the click when it's let go is left out.
 		private bool longClicked;
 
@@ -29,6 +32,11 @@ namespace Lyrious.UILib
 			timer.Tick += (_, _) =>
 			{
 				timer.Stop();
+				if (!LongClickToggleButton.IsHeldOn(this, pointer))
+				{
+					return;
+				}
+
 				longClicked = true;
 				LongClick?.Invoke();
 			};
@@ -40,6 +48,9 @@ namespace Lyrious.UILib
 				if (properties.IsLeftButtonPressed)
 				{
 					longClicked = false;
+					pointer = e.Pointer;
+					// From the start, also when an earlier press's time still runs.
+					timer.Stop();
 					timer.Start();
 				}
 				else if (properties.IsRightButtonPressed)

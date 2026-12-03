@@ -52,6 +52,11 @@
     </ItemGroup>
   </Target>
 
+  <!-- The user manual (docs/manual), built in to read from About (see ManualView). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\docs\manual\*.md" LogicalName="Lyrious.UILib.Manual.%(Filename).md" />
+  </ItemGroup>
+
   <!-- The app's typeface, Barlow (SIL Open Font License, see Assets/Fonts/OFL.txt), built in so every
        platform shows the same font (see LyriousFonts). -->
   <ItemGroup>

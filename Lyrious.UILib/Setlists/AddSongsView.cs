@@ -245,6 +245,12 @@ namespace Lyrious.UILib.Setlists
 					Avalonia.Threading.Dispatcher.UIThread.Post(Add, Avalonia.Threading.DispatcherPriority.Background);
 				}
 			}, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+			// Held: the same, once it's let go.
+			HoldToOpen.Add(button, () =>
+			{
+				box.IsChecked = true;
+				addNow();
+			}, whenReleased: true);
 			// The songbook's outline room around each song (see SelectableList), so the songs line up the same.
 			return new Border { BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent, CornerRadius = new CornerRadius(6), Child = button };
 		}

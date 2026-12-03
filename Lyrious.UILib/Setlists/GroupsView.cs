@@ -14,9 +14,7 @@ using Lyrious.UILib.Localization;
 namespace Lyrious.UILib.Setlists
 {
 	/// <summary>
-	/// One band's details (at first the joined one), and all the member's other bands as buttons
-	/// above them, flowing left to right; clicking one shows its details instead (the joined band is
-	/// highlighted and has a ♩).
+	/// One band's details: the one picked in the menu, else the joined one (the menu lists the bands).
 	/// The details: who's in it (role, invited or not, last login), Join, and for the band's admins
 	/// tools to invite, set roles, remove members and delete the band.
 	/// </summary>
@@ -27,9 +25,7 @@ namespace Lyrious.UILib.Setlists
 		private readonly IReadOnlyDictionary<Guid, IReadOnlyList<GroupMember>> members;
 		private readonly Guid? currentGroupId;
 		private readonly ContentControl details = new();
-		private readonly IReadOnlyList<GroupSummary> groups;
-		private readonly WrapPanel otherBands = new() { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 8 };
-		private GroupSummary? shownGroup;
+		private readonly GroupSummary? shownGroup;
 
 		/// <summary>The band whose details are shown.</summary>
 		public Guid? SelectedGroupId => shownGroup?.Id;
@@ -73,21 +69,17 @@ namespace Lyrious.UILib.Setlists
 
 		/// <param name="members">Each band's members, keyed by group id.</param>
 		/// <param name="selectedGroupId">The band to show selected (e.g. the one just managed); else the joined one.</param>
-		/// <param name="singleBand">Only the selected band: no list of the other bands, and no adding one.</param>
+		/// <param name="singleBand">Only the selected band: no adding another.</param>
 		/// <param name="embedded">Only the selected band's members (their rows and inviting), to put inside another page: no page, header or card.</param>
 		public GroupsView(IReadOnlyList<GroupSummary> groups, IReadOnlyDictionary<Guid, IReadOnlyList<GroupMember>> members, Guid? currentGroupId, Guid? selectedGroupId = null, bool singleBand = false, bool embedded = false)
 		{
 			this.embedded = embedded;
 			this.members = members;
 			this.currentGroupId = currentGroupId;
-			this.groups = groups;
 			var current = groups.FirstOrDefault(group => group.Id == currentGroupId);
-			var shown = groups.FirstOrDefault(group => group.Id == selectedGroupId) ?? current ?? groups.FirstOrDefault();
+			shownGroup = groups.FirstOrDefault(group => group.Id == selectedGroupId) ?? current ?? groups.FirstOrDefault();
 
-			// The other bands above the details, flowing left to right; a double-click on one joins it.
-			otherBands.IsVisible = groups.Count > 1 && !singleBand;
-			otherBands.AddHandler(PointerPressedEvent, OnBandsPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
-			ShowBand(shown);
+			details.Content = shownGroup == null ? null : Details(shownGroup);
 			if (embedded)
 			{
 				Content = details;
@@ -97,8 +89,8 @@ namespace Lyrious.UILib.Setlists
 			// "+" reveals a name box above the list; Add (or Enter) creates the band.
 			var (addButton, nameRow) = PageLayout.AddByName(L.T("Add band"), L.T("Name of the new band"), name => GroupCreateRequested?.Invoke(name));
 
-			// The other bands and the details scroll together (the details can be long in a big band).
-			var column = new StackPanel { Spacing = 16, Children = { nameRow, otherBands, details } };
+			// Scrolls: the details can be long in a big band.
+			var column = new StackPanel { Spacing = 16, Children = { nameRow, details } };
 
 			Content = PageLayout.Page(
 				L.T("Band"),
@@ -110,53 +102,6 @@ namespace Lyrious.UILib.Setlists
 		}
 
 		private IReadOnlyList<GroupMember> MembersOf(GroupSummary group) => members.GetValueOrDefault(group.Id) ?? [];
-
-		/// <summary>
-		/// Shows the band's details (nothing when there's no band), and all the bands (this one
-		/// highlighted) as buttons above; clicking another shows that one instead.
-		/// </summary>
-		private void ShowBand(GroupSummary? group)
-		{
-			shownGroup = group;
-			details.Content = group == null ? null : Details(group);
-
-			otherBands.Children.Clear();
-			foreach (var band in groups)
-			{
-				// As wide as the name (and the joined band's ♩); the one shown below is highlighted.
-				var button = new Button { Content = GroupContent(band, joined: band.Id == currentGroupId), Padding = new Thickness(12, 6), Tag = band };
-				ToolTip.SetTip(button, L.T("Click to show it, double-click to join it"));
-				if (band.Id == group?.Id)
-				{
-					button.Classes.Add("accent");
-				}
-				else
-				{
-					button.Click += (_, _) => ShowBand(band);
-				}
-
-				otherBands.Children.Add(button);
-			}
-		}
-
-		/// <summary>
-		/// A double-click on a band's button (see the constructor): joins it, as Join does (accepting an
-		/// invitation), when the member is in it and hasn't joined it already.
-		/// </summary>
-		private void OnBandsPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
-		{
-			// The second press of a double-click (the first showed the band, making the buttons anew).
-			if (e.ClickCount != 2 || Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Button>(e.Source as Avalonia.Visual, includeSelf: true) is not { Tag: GroupSummary band })
-			{
-				return;
-			}
-
-			if (band.Id != currentGroupId && MembersOf(band).Any(member => member.IsMe))
-			{
-				e.Handled = true;
-				GroupSelected?.Invoke(band);
-			}
-		}
 
 		// Only the members, inside another page (see the constructor).
 		private readonly bool embedded;
@@ -763,19 +708,5 @@ namespace Lyrious.UILib.Setlists
 		private static string Article(GroupRole role) => role == GroupRole.Admin ? "an" : "a";
 
 		private static string Capitalized(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
-
-		/// <summary>One band: its name; the joined band has the note of the current one (♩) at the right.</summary>
-		private static Control GroupContent(GroupSummary group, bool joined)
-		{
-			var details = new TextBlock { Text = group.Name, FontSize = 20, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-			if (!joined)
-			{
-				return details;
-			}
-
-			// In the button's text colour, so it shows on the highlight too.
-			var note = PageLayout.CurrentCheck(L.T("Joined"));
-			return new DockPanel { Children = { note, details } };
-		}
 	}
 }

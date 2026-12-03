@@ -2952,15 +2952,35 @@ namespace Lyrious.UILib.Setlists
 
 			// The waveform turns into a stop sign while its sound plays, whoever started it.
 			void OnPlayingChanged() => Dispatcher.UIThread.Post(ShowLinks);
-			if (sounds != null)
+			// A Spotify or YouTube link started or stopped in the app's player: its button is checked or not.
+			MediaPlayerLayer? players = null;
+			buttons.AttachedToVisualTree += (_, _) =>
 			{
-				buttons.AttachedToVisualTree += (_, _) =>
+				players = MediaPlayerLayer.Current;
+				if (sounds != null)
 				{
 					sounds.PlayingChanged += OnPlayingChanged;
-					ShowLinks();
-				};
-				buttons.DetachedFromVisualTree += (_, _) => sounds.PlayingChanged -= OnPlayingChanged;
-			}
+				}
+
+				if (players != null)
+				{
+					players.SourceChanged += OnPlayingChanged;
+				}
+
+				ShowLinks();
+			};
+			buttons.DetachedFromVisualTree += (_, _) =>
+			{
+				if (sounds != null)
+				{
+					sounds.PlayingChanged -= OnPlayingChanged;
+				}
+
+				if (players != null)
+				{
+					players.SourceChanged -= OnPlayingChanged;
+				}
+			};
 
 			// As big as the toolbar's other tools (a 24 px icon with 8 of room around it: 40 by 40), the
 			// (smaller) media icon in its middle.
@@ -2995,12 +3015,22 @@ namespace Lyrious.UILib.Setlists
 				var sound = MediaLinks.SoundOf(link);
 				var uri = MediaLinks.Parse(link);
 				var site = sound != null ? MediaSite.Sound : MediaLinks.SiteOf(uri);
-				var active = sound != null && ActiveSound?.Id == sound.Id;
+				// A Spotify or YouTube song plays in the app's player (null: one that opens outside).
+				var embed = uri != null && sound == null ? MediaLinks.PlayerFor(uri) : null;
+				if (embed == uri)
+				{
+					embed = null;
+				}
+
+				// The media buttons are radio buttons that can also be unchecked: the sound the media player is
+				// on for, or the link playing in the app's player, is the checked one.
+				var linkOn = embed != null && MediaPlayerLayer.Current is { } layerNow && layerNow.Source == embed && layerNow.SongId == song.Id;
+				var active = (sound != null && ActiveSound?.Id == sound.Id) || linkOn;
 				// The sound's waveform also while it plays (not a stop sign): its click turns the media
 				// player on or off, and the highlight already says it's the one that plays.
 				button.Content = ToolbarMediaIcon(MediaLinks.Icon(site));
-				// The sound the media player is on for: a highlighted button (the highlight's fill, darker or
-				// lighter when pointed at, and the colour for its icon on it), instead of a see-through one.
+				// The checked one: a highlighted button (the highlight's fill, darker or lighter when pointed
+				// at, and the colour for its icon on it), instead of a see-through one.
 				if (active)
 				{
 					button.ClearValue(BackgroundProperty);
@@ -3016,6 +3046,8 @@ namespace Lyrious.UILib.Setlists
 						: L.T("Turn the media player on for {0}: it plays and stops with the lyrics (hold for more)", sound.Name)
 					: site switch
 					{
+						MediaSite.Spotify when linkOn => L.T("Playing on Spotify. Click to stop (hold for more)"),
+						MediaSite.YouTube when linkOn => L.T("Playing on YouTube. Click to stop (hold for more)"),
 						MediaSite.Spotify => L.T("Play on Spotify (hold for more)"),
 						MediaSite.YouTube => L.T("Play on YouTube (hold for more)"),
 						_ => L.T("Open {0} (hold for more)", link),
@@ -3029,26 +3061,37 @@ namespace Lyrious.UILib.Setlists
 				{
 					if (sound != null)
 					{
+						// Checking a sound unchecks a link playing in the app's player.
+						if (!active && MediaPlayerLayer.Current is { } player && player.SongId == song.Id)
+						{
+							player.Stop();
+						}
+
 						ToggleMedia(sound);
 					}
-					else if (uri != null)
+					else if (embed != null && MediaPlayerLayer.Current is { } layer)
 					{
-						// A Spotify or YouTube song in its single-song player, under this button (the app's player, which
-						// plays on over other pages); anything else (an album, another site) opens outside.
-						var embed = MediaLinks.PlayerFor(uri);
-						if (MediaPlayerLayer.Current is { IsShown: true } shown && shown.Source == embed)
+						if (linkOn)
 						{
-							// Pressed again while its player shows: it goes out of sight, the song plays on.
-							shown.Hide();
-						}
-						else if (embed != uri && MediaPlayerLayer.Current is { } layer)
-						{
-							layer.Show(embed, button, song.Id);
+							// Checked: unchecked, which stops it.
+							layer.Stop();
 						}
 						else
 						{
-							_ = OpenAsync(button, uri);
+							// A Spotify or YouTube song in its single-song player, under this button (the app's player,
+							// which plays on over other pages). It unchecks the sound the media player was on for.
+							if (ActiveSound is { } on)
+							{
+								ToggleMedia(on);
+							}
+
+							layer.Show(embed, button, song.Id);
 						}
+					}
+					else if (uri != null)
+					{
+						// Anything else (an album, another site) opens outside, and isn't checked.
+						_ = OpenAsync(button, uri);
 					}
 					else
 					{

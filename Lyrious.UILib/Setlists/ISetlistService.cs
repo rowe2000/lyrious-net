@@ -80,7 +80,7 @@ namespace Lyrious.UILib.Setlists
 		/// </summary>
 		Task<GroupSummary?> GetCurrentGroupAsync(CancellationToken cancellationToken = default);
 
-		/// <summary>The groups the logged-in member belongs to, by name.</summary>
+		/// <summary>The groups the logged-in member belongs to: the private one first, then by name.</summary>
 		Task<IReadOnlyList<GroupSummary>> GetGroupsAsync(CancellationToken cancellationToken = default);
 
 		/// <summary>The members of each of the logged-in member's groups (invited ones too), keyed by group id.</summary>

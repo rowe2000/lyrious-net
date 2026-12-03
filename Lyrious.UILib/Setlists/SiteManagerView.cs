@@ -127,7 +127,7 @@ namespace Lyrious.UILib.Setlists
 		{
 			try
 			{
-				allBands = (await service.GetGroupsAsync()).OrderBy(band => band.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+				allBands = (await service.GetGroupsAsync()).OrderByDescending(band => band.IsPrivate).ThenBy(band => band.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 				bandMembers = await service.GetGroupMembersAsync();
 				allMembers = await service.GetAllMembersAsync();
 				// Who's disabled: needs the server; without it no one shows as disabled.
@@ -174,7 +174,8 @@ namespace Lyrious.UILib.Setlists
 					group => group.Key,
 					group => (IReadOnlyList<Membership>)group
 						.Select(entry => new Membership(entry.Band!, entry.Member))
-						.OrderBy(membership => membership.Band.Name, StringComparer.CurrentCultureIgnoreCase)
+						.OrderByDescending(membership => membership.Band.IsPrivate)
+						.ThenBy(membership => membership.Band.Name, StringComparer.CurrentCultureIgnoreCase)
 						.ToList());
 
 			var shownBands = allBands.Where(band => Matches(band.Name)).ToList();

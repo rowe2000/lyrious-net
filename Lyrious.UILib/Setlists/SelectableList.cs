@@ -12,7 +12,7 @@ namespace Lyrious.UILib.Setlists
 {
 	/// <summary>
 	/// A list where a click selects a row (outlined, with its small toolbar beside it) and a double
-	/// click makes the item current (e.g. opens the song, setlist or band). The current item is shown
+	/// click (or a longclick) makes the item current (e.g. opens the song, setlist or band). The current item is shown
 	/// with the blue highlight and starts out selected. Used by the bands, setlists and songbook pages.
 	/// Up and down select the row before or after, and the space bar checks or unchecks a row with a
 	/// check box (see <see cref="IListKeys"/>).
@@ -27,6 +27,7 @@ namespace Lyrious.UILib.Setlists
 		private readonly bool activateOnClick;
 		private readonly Thickness rowPadding;
 		private readonly bool toolsBelow;
+		private readonly bool holdMoves;
 
 		/// <summary>The room around a row's content, unless the list is given another.</summary>
 		public static readonly Thickness RowPadding = new(16, 12);
@@ -67,11 +68,12 @@ namespace Lyrious.UILib.Setlists
 		/// <param name="content">What a row shows for an item.</param>
 		/// <param name="isCurrent">Whether the item is the current one (blue highlight).</param>
 		/// <param name="tools">The buttons of the toolbar shown beside the selected row.</param>
-		/// <param name="activate">Makes the item current (on a double click).</param>
+		/// <param name="activate">Makes the item current (on a double click or a longclick).</param>
 		/// <param name="activateOnClick">A click makes the item current at once (no selecting first), e.g. a setlist's songs.</param>
 		/// <param name="rowPadding">The room around a row's content; else <see cref="RowPadding"/>.</param>
 		/// <param name="toolsBelow">The selected row's toolbar under it (the row keeps the whole width), not beside it.</param>
 		/// <param name="spacing">The room between the rows.</param>
+		/// <param name="holdMoves">Holding a row on (longer than a longclick) moves the items: a longclick opens once it's let go.</param>
 		public SelectableList(
 			IReadOnlyList<T> items,
 			Func<T, Control> content,
@@ -82,11 +84,13 @@ namespace Lyrious.UILib.Setlists
 			bool activateOnClick = false,
 			Thickness? rowPadding = null,
 			bool toolsBelow = false,
-			double spacing = 4)
+			double spacing = 4,
+			bool holdMoves = false)
 		{
 			this.activateOnClick = activateOnClick;
 			this.rowPadding = rowPadding ?? RowPadding;
 			this.toolsBelow = toolsBelow;
+			this.holdMoves = holdMoves;
 			if (items.Count == 0)
 			{
 				Content = new TextBlock { Text = emptyText, Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
@@ -184,6 +188,7 @@ namespace Lyrious.UILib.Setlists
 					e.Handled = true;
 					activate(item);
 				}, RoutingStrategies.Bubble, handledEventsToo: true);
+				HoldToOpen.Add(button, () => activate(item), whenReleased: holdMoves);
 			}
 
 			var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };

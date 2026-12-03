@@ -62,11 +62,8 @@ namespace Lyrious.UILib.Setlists
 		private readonly Button playlogButton;
 		private readonly Button chooseGroupButton;
 		private readonly TextBlock syncStatus = new() { FontSize = 13, Opacity = 0.7 };
-		// In the Sync item while the app is shared on the local network: at its right a QR code of
-		// the address for the other devices, and under the sync status the address itself (see
-		// ShowSharingCode).
-		private readonly ContentControl sharingCode = new() { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, IsVisible = false };
-		private readonly TextBlock sharingAddress = new() { FontSize = 13, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+		// The address for the other devices while the app is shared on the local network, shown as a QR code
+		// under Sync (see ShowSharingCode); null when it isn't shared.
 		private string? sharingCodeAddress;
 		// The left drawer's Sync button: highlighted while changes made here haven't reached the server.
 		private Button? syncButton;
@@ -203,50 +200,17 @@ namespace Lyrious.UILib.Setlists
 			{
 				_ = SoundKeeping.FillHashesAsync(soundStore);
 			}
-			chooseSetlistButton = DrawerPicker(L.T("Setlist"), currentSetlistName, L.T("Choose a setlist"), () =>
-			{
-				if (currentGroup is { } group)
-				{
-					_ = RunAsync(async () => ShowSetlists(group, await service.GetSetlistsAsync(group.Id)));
-				}
-			});
+			// What they open is in their sub items (see MenuDrawerContent).
+			chooseSetlistButton = DrawerPicker(L.T("Setlist"), currentSetlistName, L.T("Choose a setlist"));
 			chooseSetlistButton.IsEnabled = false;
-			chooseSongButton = DrawerPicker(L.T("Songbook"), currentSongName, L.T("Choose a song from the songbook"), () =>
-			{
-				if (currentGroup is { } group)
-				{
-					_ = RunAsync(() => ShowSongsAsync(group));
-				}
-			});
+			chooseSongButton = DrawerPicker(L.T("Songbook"), currentSongName, L.T("Choose a song from the songbook"));
 			chooseSongButton.IsEnabled = false;
 			findSongButton = DrawerItem(L.T("Find online"));
 			findSongButton.IsEnabled = false;
 			findSongButton.Click += (_, _) => OpenInternetSearch();
 			playlogButton = DrawerItem(L.T("Sessions"));
 			playlogButton.IsEnabled = false;
-			playlogButton.Click += (_, _) =>
-			{
-				if (currentGroup is { } group)
-				{
-					OpenFromDrawer();
-					_ = RunAsync(async () =>
-					{
-						var playlogs = await service.GetPlaylogsAsync(group.Id);
-						page.Content = new PlaylogView(group, playlogs, await SetlistsUsedAsync(group.Id, playlogs));
-					});
-				}
-			};
-			chooseGroupButton = DrawerPicker(L.T("Band"), groupName, L.T("Choose a band"), () =>
-			{
-				if (user.IsGuest)
-				{
-					AskToLogIn(chooseGroupButton!, L.T("With an account you can make bands, invite the others and share songs and setlists with them. Log in to use bands."));
-				}
-				else
-				{
-					_ = RunAsync(ShowGroupsAsync);
-				}
-			});
+			chooseGroupButton = DrawerPicker(L.T("Band"), groupName, L.T("Choose a band"));
 
 			var menuButton = IconButton(MenuIcon, L.T("Open menu"));
 			menuButton.HorizontalAlignment = HorizontalAlignment.Left;
@@ -435,6 +399,8 @@ namespace Lyrious.UILib.Setlists
 			};
 			// The computer may have changed networks since.
 			menuDrawer.PaneOpened += (_, _) => ShowSharingCode();
+			// The sub items showing in the menu may have changed since.
+			menuDrawer.PaneOpened += (_, _) => _ = refreshDrawerGroup?.Invoke();
 			// Sound files dropped anywhere a page doesn't take them itself (the start page, the drawers, …):
 			// linked to the band's songbook songs their names fit (see LinkDroppedSounds).
 			LinkDroppedSounds(
@@ -485,6 +451,12 @@ namespace Lyrious.UILib.Setlists
 				if (e.Property != ContentControl.ContentProperty)
 				{
 					return;
+				}
+
+				// The menu beside the page (pinned): its sub items follow what's current or changed.
+				if (menuDrawer.IsPaneOpen && refreshDrawerGroup != null)
+				{
+					Dispatcher.UIThread.Post(() => _ = refreshDrawerGroup?.Invoke(), DispatcherPriority.Background);
 				}
 
 				// Lyrics left while playing play on (see LyricScrollView's held play), also while another song's
@@ -1013,10 +985,9 @@ namespace Lyrious.UILib.Setlists
 		private void OnSharingChanged() => Dispatcher.UIThread.Post(ShowSharingCode);
 
 		/// <summary>
-		/// In the left drawer's Sync item, while the app is shared on the local network (the Sync
-		/// page): a QR code to point another device's camera at, which opens the web app there
-		/// through this computer, and the address below it for typing. With several networks it's
-		/// the first one's address; the Sync page lists them all.
+		/// While the app is shared on the local network (the Sync page), the menu's Sync item has a sub item:
+		/// a QR code to point another device's camera at (see <see cref="SharingCode"/>). It follows when
+		/// sharing starts, stops or gets another address.
 		/// </summary>
 		private void ShowSharingCode()
 		{
@@ -1027,9 +998,45 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			sharingCodeAddress = address;
-			sharingCode.Content = address != null ? QrCodeImage.Create(address, 104) : null;
-			sharingCode.IsVisible = sharingAddress.IsVisible = address != null;
-			sharingAddress.Text = address;
+			ShowSyncChevron();
+			if (openDrawerItem == syncButton)
+			{
+				_ = refreshDrawerGroup?.Invoke();
+			}
+		}
+
+		/// <summary>Whether there's a login to sync with.</summary>
+		private bool CanSync => !user.IsGuest && !user.NeedsLogin;
+
+		/// <summary>The menu's Sync item has a chevron while it has sub items.</summary>
+		private void ShowSyncChevron()
+		{
+			if (syncButton?.Tag is Control chevron)
+			{
+				chevron.IsVisible = CanSync || sharingCodeAddress != null;
+			}
+		}
+
+		/// <summary>Syncs with the server now (the menu's "Sync now"), and says how it went in a short message.</summary>
+		private async Task SyncNowAsync()
+		{
+			await service.SyncNowAsync();
+			ShowNotice(SyncStatusText.Short(service.Status));
+		}
+
+		/// <summary>
+		/// The QR code that opens the web app on another device through this computer, and its address below it
+		/// for typing. With several networks it's the first one's address; the Sync page lists them all.
+		/// </summary>
+		private static Control SharingCode(string address)
+		{
+			var code = QrCodeImage.Create(address, 160);
+			code.HorizontalAlignment = HorizontalAlignment.Left;
+			return new StackPanel
+			{
+				Spacing = 4,
+				Children = { code, new TextBlock { Text = address, FontSize = 13, Opacity = 0.7, TextWrapping = TextWrapping.Wrap } },
+			};
 		}
 
 		/// <summary>
@@ -1957,7 +1964,381 @@ namespace Lyrious.UILib.Setlists
 			item.Content = new DockPanel { Children = { icon, content } };
 		}
 
-		private Button DrawerPicker(string caption, TextBlock current, string description, Action choose)
+		/// <summary>A sub item in the menu: its text, what a click on it does, and whether it's the current one (highlighted).</summary>
+		/// <param name="OpenTwice">What a double-click (or a longclick) does instead of <paramref name="Open"/>; null when it has none.</param>
+		/// <param name="Tip">Its tooltip, if any.</param>
+		/// <param name="OnTop">Stays above the others as they scroll (the first one only, e.g. "All sessions").</param>
+		/// <param name="Content">What it shows instead of its text.</param>
+		private sealed record DrawerSub(string Text, Action Open, bool IsCurrent = false, Action? OpenTwice = null, string? Tip = null, bool OnTop = false, Func<Control>? Content = null);
+
+		// How long a click on a sub item waits for a second one, when a double-click does something else.
+		private static readonly TimeSpan SecondClickTime = TimeSpan.FromMilliseconds(300);
+
+		// The menu item whose sub items show (one at a time): how to hide them, and to read them again.
+		private Action? closeDrawerGroup;
+		private Func<Task>? refreshDrawerGroup;
+		private Button? openDrawerItem;
+
+		/// <summary>
+		/// A menu item with sub items under it: a click on the item shows them (its chevron points down),
+		/// and another click hides them again. Showing one item's sub items hides the others'.
+		/// </summary>
+		/// <param name="item">The item, with its icon already (see <see cref="WithDrawerIcon"/>).</param>
+		/// <param name="load">Its sub items as they are now; none leaves the item closed.</param>
+		/// <param name="openItself">What a click on the item does when it has no sub items.</param>
+		private StackPanel DrawerGroup(Button item, Func<Task<IReadOnlyList<DrawerSub>>> load, Action? openItself = null)
+		{
+			var chevron = AppIcons.Create(AppIcons.Chevron, 16);
+			chevron.Opacity = 0.7;
+			chevron.VerticalAlignment = VerticalAlignment.Center;
+			chevron.Margin = new Thickness(8, 0, 0, 0);
+			DockPanel.SetDock(chevron, Dock.Right);
+			Control content = item.Content as Control ?? new TextBlock { Text = item.Content?.ToString(), VerticalAlignment = VerticalAlignment.Center };
+			item.Content = null;
+			item.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+			item.Content = new DockPanel { Children = { chevron, content } };
+			// To hide it while the item has no sub items (see OpenStartPageAsync).
+			item.Tag = chevron;
+
+			// (Not virtualized: in a scrolling list inside the scrolling, scaled menu, the sub items that come into
+			// view as the menu scrolls were left out.)
+			var subs = new ItemsControl
+			{
+				ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<DrawerSub>((sub, _) => sub == null ? null : DrawerSubItem(sub)),
+			};
+			// Many of them scroll by themselves, so the menu's other items stay within reach.
+			var list = new ScrollViewer
+			{
+				Content = subs,
+				MaxHeight = 360,
+				HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+			};
+			// "All sessions" and the like stay above the others as they scroll.
+			var first = new ContentControl();
+			var body = new StackPanel { IsVisible = false, Children = { first, list } };
+			var open = false;
+			var version = 0;
+
+			void Close()
+			{
+				open = false;
+				body.IsVisible = false;
+				first.Content = null;
+				subs.ItemsSource = null;
+				chevron.RenderTransform = null;
+				closeDrawerGroup = null;
+				refreshDrawerGroup = null;
+				openDrawerItem = null;
+			}
+
+			Task LoadAsync() => ReadAsync(clicked: false);
+
+			async Task ReadAsync(bool clicked)
+			{
+				var reading = ++version;
+				try
+				{
+					var items = await load();
+					if (!open || reading != version)
+					{
+						return;
+					}
+
+					if (items.Count == 0)
+					{
+						Close();
+						if (clicked)
+						{
+							openItself?.Invoke();
+						}
+
+						return;
+					}
+
+					// Read again: the list stays where it was scrolled to. Just opened: at the current one.
+					var opening = !body.IsVisible;
+					var offset = list.Offset;
+					var others = items.Where(sub => !sub.OnTop).ToList();
+					first.Content = items[0].OnTop ? DrawerSubItem(items[0]) : null;
+					subs.ItemsSource = others;
+					body.IsVisible = true;
+					Dispatcher.UIThread.Post(() =>
+					{
+						if (!opening)
+						{
+							list.Offset = offset;
+						}
+						else if (others.FindIndex(sub => sub.IsCurrent) is >= 0 and var current)
+						{
+							subs.ScrollIntoView(current);
+						}
+					}, DispatcherPriority.Background);
+				}
+				catch (Exception ex)
+				{
+					if (open && reading == version)
+					{
+						Close();
+						ShowNotice(L.T("Something went wrong. {0}", ex.Message));
+					}
+				}
+			}
+
+			item.Click += async (_, _) =>
+			{
+				if (open)
+				{
+					Close();
+					return;
+				}
+
+				closeDrawerGroup?.Invoke();
+				open = true;
+				closeDrawerGroup = Close;
+				refreshDrawerGroup = LoadAsync;
+				openDrawerItem = item;
+				chevron.RenderTransform = new RotateTransform(90);
+				await ReadAsync(clicked: true);
+				// Its sub items in view, then the item itself (it may have moved as another's closed above it).
+				Dispatcher.UIThread.Post(() =>
+				{
+					body.BringIntoView();
+					item.BringIntoView();
+				}, DispatcherPriority.Background);
+			};
+			return new StackPanel { Spacing = 4, Children = { item, body } };
+		}
+
+		/// <summary>A sub item in the menu: smaller than an item, its text in line with the item's text above it.</summary>
+		private static Button DrawerSubItem(DrawerSub sub)
+		{
+			var button = DrawerItem(sub.Text);
+			button.Content = sub.Content?.Invoke() ?? new TextBlock { Text = sub.Text, TextTrimming = TextTrimming.CharacterEllipsis };
+			Avalonia.Automation.AutomationProperties.SetName(button, sub.Text);
+			button.FontSize = 15;
+			// The item's icon (20 px) and the room after it (12 px), so the texts line up.
+			button.Padding = new Thickness(10 + 20 + 12, 5, 10, 5);
+			if (sub.IsCurrent)
+			{
+				button.Classes.Add("accent");
+			}
+
+			ToolTip.SetTip(button, sub.Tip);
+			IDisposable? firstClick = null;
+			button.Click += (_, _) =>
+			{
+				if (sub.OpenTwice is not { } openTwice)
+				{
+					sub.Open();
+				}
+				else if (firstClick != null)
+				{
+					firstClick.Dispose();
+					firstClick = null;
+					openTwice();
+				}
+				else
+				{
+					// Opening closes the menu, and with it the way to click again: not until it's clear it's one click.
+					firstClick = DispatcherTimer.RunOnce(() =>
+					{
+						firstClick = null;
+						sub.Open();
+					}, SecondClickTime);
+				}
+			};
+			if (sub.OpenTwice is { } held)
+			{
+				HoldToOpen.Add(button, held);
+			}
+
+			return button;
+		}
+
+		/// <summary>The menu's bands: a click on one shows it on the band page, a double-click joins it.</summary>
+		private async Task<IReadOnlyList<DrawerSub>> BandSubItemsAsync()
+		{
+			if (user.IsGuest)
+			{
+				return [];
+			}
+
+			var groups = await service.GetGroupsAsync();
+			return groups
+				.Select(group => new DrawerSub(
+					group.Name,
+					() => ShowBandFromDrawer(group),
+					group.Id == currentGroup?.Id,
+					OpenTwice: () => JoinFromDrawer(group),
+					Tip: L.T("Click to show it, double-click to join it")))
+				.ToList();
+		}
+
+		/// <summary>Shows a band picked in the menu on the band page, without joining it.</summary>
+		private void ShowBandFromDrawer(GroupSummary group)
+		{
+			OpenFromDrawer();
+			_ = RunAsync(() => ShowGroupsAsync(group.Id));
+		}
+
+		/// <summary>
+		/// Joins a band double-clicked in the menu (accepting an invitation) and opens its current song, not
+		/// the band page. The band already joined just closes the menu.
+		/// </summary>
+		private void JoinFromDrawer(GroupSummary group)
+		{
+			if (group.Id == currentGroup?.Id)
+			{
+				CloseUnlessPinned(menuDrawer);
+				return;
+			}
+
+			if (RefuseWhilePlaying())
+			{
+				return;
+			}
+
+			OpenFromDrawer();
+			_ = RunAsync(async () =>
+			{
+				// A site manager sees bands they aren't in, which they can't join.
+				var members = await service.GetGroupMembersAsync();
+				if (members.GetValueOrDefault(group.Id)?.Any(member => member.IsMe) != true)
+				{
+					await ShowGroupsAsync(group.Id);
+					return;
+				}
+
+				await JoinBandAsync(group);
+			});
+		}
+
+		/// <summary>Joins a band (accepting an invitation to it), which becomes the current one, and says so in a short message.</summary>
+		/// <param name="showPage">Opens the band's current song; else the page shown stays.</param>
+		private async Task JoinBandAsync(GroupSummary group, bool showPage = true)
+		{
+			await service.SelectGroupAsync(group.Id);
+			await OpenStartPageAsync(showPage);
+			ShowNotice(L.T("You joined {0}", group.Name));
+		}
+
+		/// <summary>The menu's setlists: a click on one shows it on the setlist page, a double-click plays it and shows it there.</summary>
+		private async Task<IReadOnlyList<DrawerSub>> SetlistSubItemsAsync()
+		{
+			if (currentGroup is not { } group)
+			{
+				return [];
+			}
+
+			return (await service.GetSetlistsAsync(group.Id))
+				.Select(setlist => new DrawerSub(
+					setlist.Name,
+					() =>
+					{
+						OpenFromDrawer();
+						_ = RunAsync(async () => ShowSetlists(group, await service.GetSetlistsAsync(group.Id), selectedSetlistId: setlist.Id));
+					},
+					setlist.Id == currentSetlist?.Id,
+					OpenTwice: () => PlayFromDrawer(group, setlist),
+					Tip: L.T("Click to show it, double-click to play it")))
+				.ToList();
+		}
+
+		/// <summary>Plays a setlist double-clicked in the menu (it becomes the band's current one), and shows it on the setlist page.</summary>
+		private void PlayFromDrawer(GroupSummary group, SetlistSummary setlist)
+		{
+			if (setlist.Id != currentSetlist?.Id && RefuseWhilePlaying())
+			{
+				return;
+			}
+
+			OpenFromDrawer();
+			_ = RunAsync(async () =>
+			{
+				if (setlist.Id != currentSetlist?.Id)
+				{
+					await PlaySetlistAsync(group, setlist);
+				}
+
+				ShowSetlists(group, await service.GetSetlistsAsync(group.Id), selectedSetlistId: setlist.Id);
+			});
+		}
+
+		/// <summary>Makes a setlist the current one, to play from: the right drawer and the band follow.</summary>
+		private async Task PlaySetlistAsync(GroupSummary group, SetlistSummary setlist)
+		{
+			if (bandSync)
+			{
+				await service.SelectSetlistAsync(group.Id, setlist.Id);
+			}
+
+			SetCurrentSong(null, null);
+			SetCurrentSetlist(setlist);
+			playbackEntries = [];
+			RefreshSetlistDrawer(reload: true);
+			_ = UpdatePlaybackNavigationAsync();
+		}
+
+		/// <summary>Opens the menu with the band's setlists showing, to choose one.</summary>
+		private void ChooseSetlistInMenu()
+		{
+			menuDrawer.IsPaneOpen = true;
+			if (openDrawerItem != chooseSetlistButton)
+			{
+				chooseSetlistButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+			}
+		}
+
+		/// <summary>The menu's songbooks: the private one and the joined band's; none without a band joined.</summary>
+		private async Task<IReadOnlyList<DrawerSub>> SongbookSubItemsAsync()
+			=> (await SongbookChoicesAsync())
+				.Select(songbook => new DrawerSub(songbook.IsPrivate ? L.T("Private") : songbook.Name, () => OpenSongbookFromDrawer(songbook)))
+				.ToList();
+
+		/// <summary>Opens a band's songbook (or the private one) from the menu.</summary>
+		private void OpenSongbookFromDrawer(GroupSummary group)
+		{
+			OpenFromDrawer();
+			_ = RunAsync(() => ShowSongsAsync(group));
+		}
+
+		/// <summary>The menu's sessions, newest first: all of them on their page, then each one, shown on that page.</summary>
+		private async Task<IReadOnlyList<DrawerSub>> SessionSubItemsAsync()
+		{
+			if (currentGroup is not { } group)
+			{
+				return [];
+			}
+
+			void Open(Guid? sessionId)
+			{
+				OpenFromDrawer();
+				_ = RunAsync(async () =>
+				{
+					var playlogs = await service.GetPlaylogsAsync(group.Id);
+					page.Content = new PlaylogView(group, playlogs, await SetlistsUsedAsync(group.Id, playlogs), sessionId);
+				});
+			}
+
+			var sessions = await service.GetPlaylogsAsync(group.Id);
+			return
+			[
+				new(L.T("All sessions"), () => Open(null), OnTop: true),
+				.. sessions.Select(session => new DrawerSub(PlaylogView.ShortName(session), () => Open(session.Id))),
+			];
+		}
+
+		/// <summary>The menu's settings: the sections of the settings page, each opened on that page.</summary>
+		private Task<IReadOnlyList<DrawerSub>> SettingSubItemsAsync()
+			=> Task.FromResult<IReadOnlyList<DrawerSub>>(SettingsView.SectionNames(currentGroup?.Name)
+				.Select(section => new DrawerSub(section, () =>
+				{
+					OpenFromDrawer();
+					ShowSettings(toCapo: false, section);
+				}))
+				.ToList());
+
+		private static Button DrawerPicker(string caption, TextBlock current, string description)
 		{
 			var button = new Button
 			{
@@ -1971,11 +2352,6 @@ namespace Lyrious.UILib.Setlists
 			};
 			RoundedHighlight(button);
 			ToolTip.SetTip(button, description);
-			button.Click += (_, _) =>
-			{
-				OpenFromDrawer();
-				choose();
-			};
 			return button;
 		}
 
@@ -2065,31 +2441,13 @@ namespace Lyrious.UILib.Setlists
 			DockPanel.SetDock(buttons, Dock.Left);
 
 			var settings = DrawerItem(L.T("Settings"));
-			settings.Click += (_, _) =>
-			{
-				OpenFromDrawer();
-				ShowSettings();
-			};
 
 			var sync = DrawerItem(L.T("Sync"));
 			syncButton = sync;
 			// Under "Sync": whether the server can be reached and how many changes are waiting.
-			// At the right, level with "Sync": the QR code while the app is shared on the local network.
-			DockPanel.SetDock(sharingCode, Dock.Right);
-			sync.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-			sync.Content = new DockPanel
-			{
-				Children =
-				{
-					sharingCode,
-					new StackPanel
-					{
-						Spacing = 2,
-						Children = { new TextBlock { Text = L.T("Sync") }, syncStatus, sharingAddress },
-					},
-				},
-			};
-			sync.Click += (_, _) =>
+			sync.Content = new StackPanel { Spacing = 2, Children = { new TextBlock { Text = L.T("Sync") }, syncStatus } };
+			WithDrawerIcon(sync, AppIcons.Sync);
+			void OpenSync()
 			{
 				if (user.IsGuest)
 				{
@@ -2106,7 +2464,27 @@ namespace Lyrious.UILib.Setlists
 				// The host shows it (see ShowDrawerPage), as the other pages are shown.
 				OpenFromDrawer();
 				SyncRequested?.Invoke();
-			};
+			}
+
+			// Syncing now, the Sync page, and the QR code while the app is shared on the local network. Without a
+			// login there's nothing to sync: only the code, else a click asks to log in.
+			var syncGroup = DrawerGroup(sync, () =>
+			{
+				var items = new List<DrawerSub>();
+				if (CanSync)
+				{
+					items.Add(new(L.T("Sync now"), () => _ = SyncNowAsync()));
+					items.Add(new(L.T("Sync settings"), OpenSync));
+				}
+
+				if (sharingCodeAddress is { } address)
+				{
+					items.Add(new(address, OpenSync, Tip: L.T("Point another device's camera at the code to open Lyrious there. Click for the Sync page"), Content: () => SharingCode(address)));
+				}
+
+				return Task.FromResult<IReadOnlyList<DrawerSub>>(items);
+			}, OpenSync);
+			ShowSyncChevron();
 
 			// The member's name, password, saved password and logging out; the name under "Profile".
 			var profile = DrawerItem(L.T("Profile"));
@@ -2138,6 +2516,13 @@ namespace Lyrious.UILib.Setlists
 				memberName.Text = L.T("{0} · not logged in", user.DisplayName);
 			}
 
+			// An icon before each item's text (before its chevron is added).
+			WithDrawerIcon(chooseGroupButton, AppIcons.Band);
+			WithDrawerIcon(chooseSetlistButton, AppIcons.Setlist);
+			WithDrawerIcon(chooseSongButton, AppIcons.Songbook);
+			WithDrawerIcon(playlogButton, AppIcons.Playlog);
+			WithDrawerIcon(settings, AppIcons.Settings);
+
 			var header = new StackPanel
 			{
 				Spacing = 4,
@@ -2146,18 +2531,45 @@ namespace Lyrious.UILib.Setlists
 					// The drawer's buttons (✕ and pin) at the left, 4px above the first item (the panel's spacing);
 					// the band's members at the right, coloured by whether they're with the band now.
 					new DockPanel { Children = { buttons, bandMembers } },
-					chooseGroupButton,
-					chooseSetlistButton,
-					chooseSongButton,
+					DrawerGroup(chooseGroupButton, BandSubItemsAsync, () =>
+					{
+						if (user.IsGuest)
+						{
+							AskToLogIn(chooseGroupButton, L.T("With an account you can make bands, invite the others and share songs and setlists with them. Log in to use bands."));
+						}
+						else
+						{
+							// No band to list: the band page, to add one.
+							OpenFromDrawer();
+							_ = RunAsync(ShowGroupsAsync);
+						}
+					}),
+					DrawerGroup(chooseSetlistButton, SetlistSubItemsAsync, () =>
+					{
+						// No setlist to list: the setlist page, to add one.
+						if (currentGroup is { } group)
+						{
+							OpenFromDrawer();
+							_ = RunAsync(async () => ShowSetlists(group, await service.GetSetlistsAsync(group.Id)));
+						}
+					}),
+					// Without a band joined there's only the private songbook: it opens at once.
+					DrawerGroup(chooseSongButton, SongbookSubItemsAsync, () =>
+					{
+						if (currentGroup is { } group)
+						{
+							OpenSongbookFromDrawer(group);
+						}
+					}),
 					findSongButton,
-					playlogButton,
+					DrawerGroup(playlogButton, SessionSubItemsAsync),
 				},
 			};
 			DockPanel.SetDock(header, Dock.Top);
 
 			// The account actions sit at the bottom of the drawer.
 			// Its top margin is the gap between items, kept when the two groups meet (a short drawer).
-			var account = new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 0), Children = { settings, sync } };
+			var account = new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 0), Children = { DrawerGroup(settings, SettingSubItemsAsync), syncGroup } };
 			DockPanel.SetDock(account, Dock.Bottom);
 
 			// Last: about the app (version, release notes), the profile, and on desktop quitting it.
@@ -2173,12 +2585,45 @@ namespace Lyrious.UILib.Setlists
 					new TextBlock { Text = L.T("Version {0}", ReleaseNotes.AppVersion), FontSize = 13, Opacity = 0.7 },
 				},
 			};
-			about.Click += (_, _) =>
+			// Its sub items: the release notes (the About page) and the user manual.
+			WithDrawerIcon(about, AppIcons.About);
+			account.Children.Add(DrawerGroup(about, () => Task.FromResult<IReadOnlyList<DrawerSub>>(
+			[
+				new(L.T("Release notes"), () =>
+				{
+					OpenFromDrawer();
+					page.Content = new AboutView(service);
+				}),
+				new(L.T("User manual"), () =>
+				{
+					OpenFromDrawer();
+					page.Content = new ManualView(back: () => page.Content = new AboutView(service));
+				}),
+			])));
+
+			// Feedback: an email to Lyrious, in the device's email app, with the version in its subject.
+			var feedback = DrawerItem(L.T("Feedback"));
+			ToolTip.SetTip(feedback, L.T("Send us your ideas, questions or problems by email to {0}", FeedbackAddress));
+			feedback.Click += async (_, _) =>
 			{
-				OpenFromDrawer();
-				page.Content = new AboutView(service);
+				var subject = Uri.EscapeDataString(L.T("Feedback on Lyrious {0}", ReleaseNotes.AppVersion));
+				var mail = new Uri($"mailto:{FeedbackAddress}?subject={subject}");
+				if (TopLevel.GetTopLevel(this) is not { } topLevel || !await topLevel.Launcher.LaunchUriAsync(mail))
+				{
+					// No email app to open: the address to write to instead, selectable to copy it.
+					new Flyout
+					{
+						Content = new SelectableTextBlock
+						{
+							Text = L.T("Couldn't open an email app. Write to {0}", FeedbackAddress),
+							TextWrapping = TextWrapping.Wrap,
+							MaxWidth = 280,
+						},
+					}.ShowAt(feedback);
+				}
 			};
-			account.Children.Add(about);
+			WithDrawerIcon(feedback, AppIcons.Feedback);
+			account.Children.Add(feedback);
 			account.Children.Add(profile);
 			if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
 			{
@@ -2224,14 +2669,7 @@ namespace Lyrious.UILib.Setlists
 			}
 
 			// An icon before each item's text.
-			WithDrawerIcon(chooseGroupButton, AppIcons.Band);
-			WithDrawerIcon(chooseSetlistButton, AppIcons.Setlist);
-			WithDrawerIcon(chooseSongButton, AppIcons.Songbook);
 			WithDrawerIcon(findSongButton, AppIcons.FindOnline);
-			WithDrawerIcon(playlogButton, AppIcons.Playlog);
-			WithDrawerIcon(settings, AppIcons.Settings);
-			WithDrawerIcon(sync, AppIcons.Sync);
-			WithDrawerIcon(about, AppIcons.About);
 			WithDrawerIcon(profile, AppIcons.Profile);
 
 			var panel = new DockPanel
@@ -3509,6 +3947,9 @@ namespace Lyrious.UILib.Setlists
 
 		private static TextBlock DrawerMessage(string text) => new() { Text = text, Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
 
+		/// <summary>Where the menu's Feedback sends your ideas, questions and problems.</summary>
+		private const string FeedbackAddress = "feedback@lyrious.se";
+
 		private static Button DrawerItem(string text)
 		{
 			return RoundedHighlight(new Button
@@ -3676,8 +4117,7 @@ namespace Lyrious.UILib.Setlists
 				var view = new OnboardingView(user.DisplayName, lastVisit, changes, invitations, async band =>
 				{
 					// Joining accepts the invitation; the band becomes the current one (the menu follows).
-					await service.SelectGroupAsync(band.Id);
-					await OpenStartPageAsync(showPage: false);
+					await JoinBandAsync(band, showPage: false);
 				});
 				view.Continued += GoBack;
 				page.Content = view;
@@ -3719,6 +4159,11 @@ namespace Lyrious.UILib.Setlists
 			setlistToolsButton.IsEnabled = false;
 			chooseSetlistButton.IsEnabled = start.Group != null;
 			chooseSongButton.IsEnabled = start.Group != null;
+			if (chooseSongButton.Tag is Control songbookChevron)
+			{
+				songbookChevron.IsVisible = start.Group is { IsPrivate: false };
+			}
+
 			findSongButton.IsEnabled = start.Group != null;
 			playlogButton.IsEnabled = start.Group != null;
 
@@ -3835,8 +4280,7 @@ namespace Lyrious.UILib.Setlists
 			// Choosing a band changes the current one but stays in the band list, now with that band highlighted.
 			view.GroupSelected += group => _ = run(async () =>
 			{
-				await service.SelectGroupAsync(group.Id);
-				await OpenStartPageAsync(showPage: false);
+				await JoinBandAsync(group, showPage: false);
 				await refresh(group.Id);
 			});
 			view.MemberRoleChangeRequested += (group, member, role) => _ = run(async () =>
@@ -3927,8 +4371,7 @@ namespace Lyrious.UILib.Setlists
 			view.GroupCreateRequested += name => _ = run(async () =>
 			{
 				var group = await service.CreateGroupAsync(name);
-				await service.SelectGroupAsync(group.Id);
-				await OpenStartPageAsync();
+				await JoinBandAsync(group);
 			});
 			return view;
 		}
@@ -3949,17 +4392,8 @@ namespace Lyrious.UILib.Setlists
 			// Made the current one: the page shows it so, and the drawer and the band follow.
 			view.SetlistMadeCurrent += setlist => _ = RunAsync(async () =>
 			{
-				if (bandSync)
-				{
-					await service.SelectSetlistAsync(group.Id, setlist.Id);
-				}
-
-				SetCurrentSong(null, null);
-				SetCurrentSetlist(setlist);
-				playbackEntries = [];
-				RefreshSetlistDrawer(reload: true);
-				_ = UpdatePlaybackNavigationAsync();
-				ShowSetlists(group, setlists, replace: true);
+				await PlaySetlistAsync(group, setlist);
+				ShowSetlists(group, setlists, replace: true, selectedSetlistId: setlist.Id);
 			});
 			// Renamed: the page (and, for the current setlist, the drawers) show the new name.
 			view.SetlistRenameRequested += (setlist, name) => _ = RunAsync(async () =>
@@ -5758,8 +6192,15 @@ namespace Lyrious.UILib.Setlists
 
 		/// <summary>The settings page, with the band's settings when there's a band; its ✕ goes back to the page before.</summary>
 		/// <param name="toCapo">Scrolled to the capo settings (from the transpose dialog).</param>
-		private void ShowSettings(bool toCapo)
+		/// <param name="section">The section to open (see <see cref="SettingsView.SectionNames"/>); null for none.</param>
+		private void ShowSettings(bool toCapo, string? section = null)
 		{
+			if (section != null)
+			{
+				// Its settings may be among those filtered out.
+				SettingsView.ShowAllScopes();
+			}
+
 			SettingsView view;
 			if (currentGroup is not { } group)
 			{
@@ -5777,6 +6218,10 @@ namespace Lyrious.UILib.Setlists
 			if (toCapo)
 			{
 				view.ScrollToCapo();
+			}
+			else if (section != null)
+			{
+				view.OpenSection(section);
 			}
 
 			page.Content = view;
@@ -6467,7 +6912,7 @@ namespace Lyrious.UILib.Setlists
 
 			var view = new NoSongView(group.Name, currentSetlist?.Name);
 			view.SongbookRequested += () => _ = RunAsync(() => ShowSongsAsync(group));
-			view.SetlistsRequested += () => _ = RunAsync(async () => ShowSetlists(group, await service.GetSetlistsAsync(group.Id)));
+			view.SetlistsRequested += ChooseSetlistInMenu;
 			view.CurrentSetlistRequested += () =>
 			{
 				setlistDrawer.IsPaneOpen = true;

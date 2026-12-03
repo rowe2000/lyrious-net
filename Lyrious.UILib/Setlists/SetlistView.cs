@@ -174,7 +174,8 @@ namespace Lyrious.UILib.Setlists
 					L.T("There are no songs in this setlist yet."),
 					rowPadding: SongsView.SongListRowPadding,
 					spacing: SongsView.SongListSpacing,
-					toolsBelow: true);
+					toolsBelow: true,
+					holdMoves: true);
 				// The count follows the search: "12 of 47 songs" while it leaves some out.
 				list.SpotifyLinkDropped += (entry, link) => SpotifyLinkDropped?.Invoke(entry.Song, link);
 				search.Filtered = Dim;

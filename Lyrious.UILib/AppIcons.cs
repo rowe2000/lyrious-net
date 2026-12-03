@@ -49,6 +49,8 @@ namespace Lyrious.UILib
 		public static string SoundFiles => Load("sound-files");
 		public static string Sync => Load("sync");
 		public static string About => Load("about");
+		// An envelope: sending feedback by email.
+		public static string Feedback => Load("feedback");
 		public static string Profile => Load("profile");
 		/// <summary>A MIDI (DIN) socket: a circle with a notch at the top and five pins in an arc.</summary>
 		public static string Midi => Load("midi");

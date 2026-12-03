@@ -1,8 +1,10 @@
 using System;
+using Avalonia;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Lyrious.UILib
 {
@@ -16,7 +18,18 @@ namespace Lyrious.UILib
 		/// <summary>How long a press must be held to be a longclick.</summary>
 		public static readonly TimeSpan Duration = TimeSpan.FromSeconds(1);
 
+		/// <summary>
+		/// Whether the finger or mouse button is still held on the control. A list that begins to scroll takes
+		/// the finger over without the control hearing of it (no move, release or lost capture), so a longclick
+		/// asks when its time is up.
+		/// </summary>
+		internal static bool IsHeldOn(Visual control, IPointer? pointer)
+			=> pointer?.Captured is Visual held && (held == control || control.IsVisualAncestorOf(held));
+
 		private readonly DispatcherTimer timer = new() { Interval = Duration };
+
+		// The finger or mouse pressing the button.
+		private IPointer? pointer;
 
 		// The press became a longclick: the click when it's let go is left out.
 		private bool longClicked;
@@ -32,6 +45,11 @@ namespace Lyrious.UILib
 			timer.Tick += (_, _) =>
 			{
 				timer.Stop();
+				if (!IsHeldOn(this, pointer))
+				{
+					return;
+				}
+
 				longClicked = true;
 				LongClick?.Invoke();
 			};
@@ -42,6 +60,9 @@ namespace Lyrious.UILib
 				if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
 				{
 					longClicked = false;
+					pointer = e.Pointer;
+					// From the start, also when an earlier press's time still runs.
+					timer.Stop();
 					timer.Start();
 				}
 			}, RoutingStrategies.Tunnel, handledEventsToo: true);

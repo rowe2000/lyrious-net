@@ -42,7 +42,8 @@ namespace Lyrious.UILib.Setlists
 		private static string ExportIcon => AppIcons.Load("export");
 
 		/// <param name="setlistsUsed">The setlists used in each session (by its id), as far as is known.</param>
-		public PlaylogView(GroupSummary group, IReadOnlyList<PlaylogSummary> playlogs, IReadOnlyDictionary<Guid, IReadOnlyList<string>>? setlistsUsed = null)
+		/// <param name="shownId">The session to show at the top; null for the latest.</param>
+		public PlaylogView(GroupSummary group, IReadOnlyList<PlaylogSummary> playlogs, IReadOnlyDictionary<Guid, IReadOnlyList<string>>? setlistsUsed = null, Guid? shownId = null)
 		{
 			this.playlogs = playlogs;
 
@@ -94,7 +95,7 @@ namespace Lyrious.UILib.Setlists
 						_ = ExportSessionAsync(session);
 					}
 				};
-				Show(playlogs[0]);
+				Show(playlogs.FirstOrDefault(playlog => playlog.Id == shownId) ?? playlogs[0]);
 			}
 
 			Content = PageLayout.Page(L.T("Sessions"), body, closable: true, icon: AppIcons.Playlog);
@@ -691,6 +692,9 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>A date in short: "20 Nov" this year, else "20 Nov 2025" (no time).</summary>
 		private static string CompactDate(DateTime when)
 			=> when.ToString(when.Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy", CultureInfo.CurrentCulture);
+
+		/// <summary>A session in a short line: its date, time and number of songs, e.g. "20 Nov 19:30 · 12 songs".</summary>
+		internal static string ShortName(PlaylogSummary playlog) => $"{CompactDate(playlog.CreatedAt)} {playlog.CreatedAt:t} · {Count(playlog)}";
 
 		private static string Count(PlaylogSummary playlog) => playlog.Plays.Count == 1 ? L.T("1 song") : L.T("{0} songs", playlog.Plays.Count);
 
