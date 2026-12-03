@@ -73,6 +73,32 @@ namespace Lyrious.UILib.Setlists
 		// Whether there's a next song to show, and whether the button fits beside the tools at the right.
 		private bool hasNext;
 		private bool nextFits = true;
+		// The room there is for the next button and the recording label.
+		private double nextRoom = double.PositiveInfinity;
+
+		// "REC" in white on a red circle, right of the next button, while this device records (only a sign,
+		// nothing to press). As tall as the icon buttons (24-pixel icon plus 8 padding above and below).
+		private const double RecordingSize = 40;
+		private const double RecordingGap = 8;
+		private readonly Border recordingLabel = new()
+		{
+			Width = RecordingSize,
+			Height = RecordingSize,
+			Margin = new Thickness(RecordingGap, 0, 0, 0),
+			CornerRadius = new CornerRadius(RecordingSize / 2),
+			Background = new SolidColorBrush(Color.Parse("#E81123")),
+			VerticalAlignment = VerticalAlignment.Center,
+			IsVisible = false,
+			Child = new TextBlock
+			{
+				Text = L.T("REC"),
+				FontSize = 13,
+				FontWeight = FontWeight.Bold,
+				Foreground = Brushes.White,
+				HorizontalAlignment = HorizontalAlignment.Center,
+				VerticalAlignment = VerticalAlignment.Center,
+			},
+		};
 		private readonly LongClickToggleButton bandSync = new()
 		{
 			Content = new Path
@@ -227,10 +253,13 @@ namespace Lyrious.UILib.Setlists
 			};
 			restart.Margin = new Thickness(4, 0);
 			// The next button only where it fits whole (else it's left out: the tools come first).
-			var nextSlot = new Panel { Children = { next, noMoreSongs } };
+			ToolTip.SetTip(recordingLabel, L.T("Recording now"));
+			Avalonia.Automation.AutomationProperties.SetName(recordingLabel, L.T("Recording now"));
+			var nextSlot = new Panel { Children = { new StackPanel { Orientation = Orientation.Horizontal, Children = { next, noMoreSongs, recordingLabel } } } };
 			nextSlot.SizeChanged += (_, e) =>
 			{
-				nextFits = e.NewSize.Width >= NextWidth;
+				nextRoom = e.NewSize.Width;
+				nextFits = nextRoom >= NextWidth;
 				ShowNext();
 			};
 			barTimer.Tick += (_, _) => ShowBarAndBeat();
@@ -331,6 +360,8 @@ namespace Lyrious.UILib.Setlists
 			base.OnAttachedToVisualTree(e);
 			DisplaySettings.BarCounterChanged += OnBarCounterSetting;
 			UserSettings.Changed += OnBarCounterSetting;
+			PlayRecorder.RecordingChanged += OnRecordingChanged;
+			ShowRecording();
 			if (App.SoundStore is { } sounds)
 			{
 				sounds.PlayingChanged += OnSoundChanged;
@@ -375,6 +406,7 @@ namespace Lyrious.UILib.Setlists
 			base.OnDetachedFromVisualTree(e);
 			DisplaySettings.BarCounterChanged -= OnBarCounterSetting;
 			UserSettings.Changed -= OnBarCounterSetting;
+			PlayRecorder.RecordingChanged -= OnRecordingChanged;
 			barTimer.Stop();
 			if (App.SoundStore is { } sounds)
 			{
@@ -384,6 +416,16 @@ namespace Lyrious.UILib.Setlists
 			progressTimer.Stop();
 			swipeSettle.Stop();
 			draggingProgress = false;
+		}
+
+		// Raised on any thread.
+		private void OnRecordingChanged() => Dispatcher.UIThread.Post(ShowRecording);
+
+		/// <summary>Shows the red recording label while this device records.</summary>
+		private void ShowRecording()
+		{
+			recordingLabel.IsVisible = PlayRecorder.IsRecordingNow;
+			ShowNext();
 		}
 
 		// Raised on any thread.
@@ -693,6 +735,8 @@ namespace Lyrious.UILib.Setlists
 		private void ShowNext()
 		{
 			next.IsVisible = hasNext && nextFits && !mediaOn;
+			// A little narrower when the recording label needs some of its room.
+			next.Width = recordingLabel.IsVisible && nextFits ? Math.Min(NextWidth, nextRoom - RecordingSize - RecordingGap) : NextWidth;
 			noMoreSongs.IsVisible = !hasNext && lastInSetlist && !mediaOn;
 		}
 

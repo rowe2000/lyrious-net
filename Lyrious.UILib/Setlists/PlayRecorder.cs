@@ -58,6 +58,9 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Whether this device is recording the band's session now (see Sessions' red recording mark).</summary>
 		public static bool IsRecordingNow => active is { } recorder && recorder.recording;
 
+		/// <summary>Raised (on any thread) when this device starts or stops recording: see <see cref="IsRecordingNow"/>.</summary>
+		public static event Action? RecordingChanged;
+
 		/// <summary>Whether this device can record (it has a sound input and keeps sound files).</summary>
 		public static bool IsSupported => App.AudioRecorder != null && App.SoundStore != null;
 
@@ -79,6 +82,7 @@ namespace Lyrious.UILib.Setlists
 				waiting.Clear();
 			}
 
+			RecordingChanged?.Invoke();
 			_ = StartDeviceAsync(thisRun);
 		}
 
@@ -104,6 +108,7 @@ namespace Lyrious.UILib.Setlists
 				run++;
 			}
 
+			RecordingChanged?.Invoke();
 			try
 			{
 				await App.AudioRecorder!.StopAsync();
@@ -364,6 +369,7 @@ namespace Lyrious.UILib.Setlists
 					}
 				}
 
+				RecordingChanged?.Invoke();
 				notice(L.T("Couldn't record the song. {0}", ex.Message));
 			}
 		}

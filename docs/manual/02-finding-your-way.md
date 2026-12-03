@@ -25,7 +25,7 @@ Items with a **›** have sub items: click the item to show them, and again to h
 
 - **Band** lists your bands: click one to see it, double-click to join it.
 - **Setlist** lists the band's setlists: click one to see it, double-click to play it.
-- **Sessions** lists the band's sessions. The first one, **All sessions**, opens the whole page.
+- **Sessions** lists the band's sessions: click one to see it.
 - **Settings** lists the sections of the settings: click one to open it.
 - **Sync** has **Sync now** and **Sync settings** (the Sync page). While the app is shared on the local
   network it also shows a QR code: point another device's camera at it to open Lyrious there.

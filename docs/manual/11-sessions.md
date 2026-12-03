@@ -15,6 +15,7 @@ for the session. Each song played marks its place in the recording.
 - The first time, the device may ask to allow the microphone.
 - Recordings are kept on the server too, so the whole band can hear them.
 - A recording without any song played in it isn't kept.
+- While the device records, the play toolbar shows a red **REC** label beside the next song.
 - The song being recorded shows a red recording mark in Sessions.
 
 ## Listening back

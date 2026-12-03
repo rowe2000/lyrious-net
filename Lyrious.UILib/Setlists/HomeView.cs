@@ -1967,9 +1967,8 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>A sub item in the menu: its text, what a click on it does, and whether it's the current one (highlighted).</summary>
 		/// <param name="OpenTwice">What a double-click (or a longclick) does instead of <paramref name="Open"/>; null when it has none.</param>
 		/// <param name="Tip">Its tooltip, if any.</param>
-		/// <param name="OnTop">Stays above the others as they scroll (the first one only, e.g. "All sessions").</param>
 		/// <param name="Content">What it shows instead of its text.</param>
-		private sealed record DrawerSub(string Text, Action Open, bool IsCurrent = false, Action? OpenTwice = null, string? Tip = null, bool OnTop = false, Func<Control>? Content = null);
+		private sealed record DrawerSub(string Text, Action Open, bool IsCurrent = false, Action? OpenTwice = null, string? Tip = null, Func<Control>? Content = null);
 
 		// How long a click on a sub item waits for a second one, when a double-click does something else.
 		private static readonly TimeSpan SecondClickTime = TimeSpan.FromMilliseconds(300);
@@ -2010,20 +2009,19 @@ namespace Lyrious.UILib.Setlists
 			var list = new ScrollViewer
 			{
 				Content = subs,
+				IsVisible = false,
+				// Inset by the item's icon (20 px) and the room after it (12 px), so the texts line up.
+				Margin = new Thickness(20 + 12, 0, 0, 0),
 				MaxHeight = 360,
 				HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
 			};
-			// "All sessions" and the like stay above the others as they scroll.
-			var first = new ContentControl();
-			var body = new StackPanel { IsVisible = false, Children = { first, list } };
 			var open = false;
 			var version = 0;
 
 			void Close()
 			{
 				open = false;
-				body.IsVisible = false;
-				first.Content = null;
+				list.IsVisible = false;
 				subs.ItemsSource = null;
 				chevron.RenderTransform = null;
 				closeDrawerGroup = null;
@@ -2056,19 +2054,17 @@ namespace Lyrious.UILib.Setlists
 					}
 
 					// Read again: the list stays where it was scrolled to. Just opened: at the current one.
-					var opening = !body.IsVisible;
+					var opening = !list.IsVisible;
 					var offset = list.Offset;
-					var others = items.Where(sub => !sub.OnTop).ToList();
-					first.Content = items[0].OnTop ? DrawerSubItem(items[0]) : null;
-					subs.ItemsSource = others;
-					body.IsVisible = true;
+					subs.ItemsSource = items;
+					list.IsVisible = true;
 					Dispatcher.UIThread.Post(() =>
 					{
 						if (!opening)
 						{
 							list.Offset = offset;
 						}
-						else if (others.FindIndex(sub => sub.IsCurrent) is >= 0 and var current)
+						else if (items.ToList().FindIndex(sub => sub.IsCurrent) is >= 0 and var current)
 						{
 							subs.ScrollIntoView(current);
 						}
@@ -2102,11 +2098,11 @@ namespace Lyrious.UILib.Setlists
 				// Its sub items in view, then the item itself (it may have moved as another's closed above it).
 				Dispatcher.UIThread.Post(() =>
 				{
-					body.BringIntoView();
+					list.BringIntoView();
 					item.BringIntoView();
 				}, DispatcherPriority.Background);
 			};
-			return new StackPanel { Spacing = 4, Children = { item, body } };
+			return new StackPanel { Spacing = 4, Children = { item, list } };
 		}
 
 		/// <summary>A sub item in the menu: smaller than an item, its text in line with the item's text above it.</summary>
@@ -2116,8 +2112,7 @@ namespace Lyrious.UILib.Setlists
 			button.Content = sub.Content?.Invoke() ?? new TextBlock { Text = sub.Text, TextTrimming = TextTrimming.CharacterEllipsis };
 			Avalonia.Automation.AutomationProperties.SetName(button, sub.Text);
 			button.FontSize = 15;
-			// The item's icon (20 px) and the room after it (12 px), so the texts line up.
-			button.Padding = new Thickness(10 + 20 + 12, 5, 10, 5);
+			button.Padding = new Thickness(10, 5);
 			if (sub.IsCurrent)
 			{
 				button.Classes.Add("accent");
@@ -2302,30 +2297,27 @@ namespace Lyrious.UILib.Setlists
 			_ = RunAsync(() => ShowSongsAsync(group));
 		}
 
-		/// <summary>The menu's sessions, newest first: all of them on their page, then each one, shown on that page.</summary>
+		/// <summary>The menu's sessions, newest first, each shown on the sessions page.</summary>
 		private async Task<IReadOnlyList<DrawerSub>> SessionSubItemsAsync()
+			=> currentGroup is { } group
+				? (await service.GetPlaylogsAsync(group.Id)).Select(session => new DrawerSub(PlaylogView.ShortName(session), () => OpenSessions(session.Id))).ToList()
+				: [];
+
+		/// <summary>Opens the sessions page from the menu.</summary>
+		/// <param name="sessionId">The session to show at its top; null for the latest.</param>
+		private void OpenSessions(Guid? sessionId)
 		{
 			if (currentGroup is not { } group)
 			{
-				return [];
+				return;
 			}
 
-			void Open(Guid? sessionId)
+			OpenFromDrawer();
+			_ = RunAsync(async () =>
 			{
-				OpenFromDrawer();
-				_ = RunAsync(async () =>
-				{
-					var playlogs = await service.GetPlaylogsAsync(group.Id);
-					page.Content = new PlaylogView(group, playlogs, await SetlistsUsedAsync(group.Id, playlogs), sessionId);
-				});
-			}
-
-			var sessions = await service.GetPlaylogsAsync(group.Id);
-			return
-			[
-				new(L.T("All sessions"), () => Open(null), OnTop: true),
-				.. sessions.Select(session => new DrawerSub(PlaylogView.ShortName(session), () => Open(session.Id))),
-			];
+				var playlogs = await service.GetPlaylogsAsync(group.Id);
+				page.Content = new PlaylogView(group, playlogs, await SetlistsUsedAsync(group.Id, playlogs), sessionId);
+			});
 		}
 
 		/// <summary>The menu's settings: the sections of the settings page, each opened on that page.</summary>
@@ -2434,7 +2426,7 @@ namespace Lyrious.UILib.Setlists
 			currentSongName.FontStyle = song == null ? FontStyle.Italic : FontStyle.Normal;
 		}
 
-		/// <summary>The left drawer: member, band, setlist and song at the top, account actions at the bottom.</summary>
+		/// <summary>The left drawer: band, setlist and song first, then the account actions.</summary>
 		private Control MenuDrawerContent(AuthenticatedUser user, Button openButton, bool offerForgetSavedPassword)
 		{
 			var buttons = DrawerButtons(menuDrawer, openButton, "menu", closeFirst: true);
@@ -2562,15 +2554,13 @@ namespace Lyrious.UILib.Setlists
 						}
 					}),
 					findSongButton,
-					DrawerGroup(playlogButton, SessionSubItemsAsync),
+					// No session yet: the sessions page, which says so.
+					DrawerGroup(playlogButton, SessionSubItemsAsync, () => OpenSessions(null)),
 				},
 			};
-			DockPanel.SetDock(header, Dock.Top);
 
-			// The account actions sit at the bottom of the drawer.
-			// Its top margin is the gap between items, kept when the two groups meet (a short drawer).
+			// The account actions follow; the top margin is the gap between items.
 			var account = new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 0), Children = { DrawerGroup(settings, SettingSubItemsAsync), syncGroup } };
-			DockPanel.SetDock(account, Dock.Bottom);
 
 			// Last: about the app (version, release notes), the profile, and on desktop quitting it.
 			var about = DrawerItem(L.T("About"));
@@ -2672,18 +2662,12 @@ namespace Lyrious.UILib.Setlists
 			WithDrawerIcon(findSongButton, AppIcons.FindOnline);
 			WithDrawerIcon(profile, AppIcons.Profile);
 
-			var panel = new DockPanel
+			// Scrolls when the items don't fit.
+			return new ScrollViewer
 			{
-				Margin = new Thickness(4),
-				LastChildFill = false,
-				Children = { header, account },
+				Content = new StackPanel { Margin = new Thickness(4), Children = { header, account } },
+				HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
 			};
-
-			// Scrolls when the items don't fit. At least as tall as the drawer, so the account actions
-			// still sit at its bottom when everything fits.
-			var scroller = new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-			scroller.SizeChanged += (_, e) => panel.MinHeight = Math.Max(0, e.NewSize.Height - panel.Margin.Top - panel.Margin.Bottom);
-			return scroller;
 		}
 
 		/// <summary>

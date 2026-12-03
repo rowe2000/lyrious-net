@@ -235,6 +235,7 @@ namespace Lyrious.UILib.Localization
 			["No songs have the chosen media."] = "Inga låtar har den valda median.",
 			["Whose recording plays"] = "Vems inspelning som spelas",
 			["Recording now"] = "Spelar in nu",
+			["REC"] = "REC",
 			["Adds the song {0} by {1}"] = "Lägger till låten {0} av {1}",
 			["Adds the song {0}"] = "Lägger till låten {0}",
 			["Couldn't add the song {0}. {1}"] = "Det gick inte att lägga till låten {0}. {1}",
