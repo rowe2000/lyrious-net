@@ -33,6 +33,95 @@ globalThis.lyriousCredentials = (() => {
     };
 })();
 
+// Typing with Android's keyboard, in every text box the app draws. The keyboard works on whole words
+// in one hidden field that all the text boxes share, and Avalonia rewrites that field meanwhile: words
+// were repeated, and followed along to the next text box. Here the keyboard has the field to itself,
+// and the app is only told what changed in it: the characters erased, and the text added.
+if (/Android/.test(navigator.userAgent)) {
+    const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    const characters = new Intl.Segmenter();
+    const split = text => Array.from(characters.segment(text), part => part.segment);
+    let field = null, known = "", telling = false;
+
+    // The next text starts anew: the text box or the place in it may be another one.
+    const startAnew = () => {
+        known = "";
+        if (field && native.get.call(field)) {
+            native.set.call(field, "");
+        }
+    };
+
+    // Sends an event to the app, which listens on the element around the field.
+    const tell = event => {
+        telling = true;
+        try {
+            field.dispatchEvent(event);
+        } finally {
+            telling = false;
+        }
+    };
+
+    const listen = (type, handler) => document.addEventListener(type, event => {
+        // What the app is told (below) comes this way too, and is let through.
+        if (!telling && event.target.classList?.contains("avalonia-input-element")) {
+            handler(event);
+        }
+    }, true);
+
+    listen("focus", event => {
+        if (field !== event.target) {
+            field = event.target;
+            Object.defineProperty(field, "value", { get: () => native.get.call(field), set: () => { } });
+            field.setSelectionRange = () => { };
+        }
+    });
+    listen("blur", startAnew);
+    document.addEventListener("pointerdown", startAnew, true);
+
+    for (const type of ["compositionstart", "compositionupdate", "compositionend", "beforeinput"]) {
+        listen(type, event => event.stopImmediatePropagation());
+    }
+
+    listen("keydown", event => {
+        // The keyboard's letters have no key of their own, and erasing in its word changes the field.
+        if ((event.isComposing && event.key.length === 1) || event.key === "Unidentified" || (event.key === "Backspace" && known)) {
+            event.stopImmediatePropagation();
+            return;
+        }
+
+        // Any other key is the app's alone (Enter, the arrows, a connected keyboard's letters).
+        startAnew();
+        if (!event.ctrlKey && !event.metaKey && /^(.|Enter|Backspace|Delete|Home|End|Arrow.*)$/u.test(event.key)) {
+            event.preventDefault();
+        }
+    });
+
+    listen("input", event => {
+        if (event.inputType === "insertFromPaste") {
+            startAnew(); // Ctrl+V: the app pastes by itself.
+            return;
+        }
+
+        const before = split(known), after = split(native.get.call(field));
+        known = after.join("");
+        let same = 0;
+        while (same < before.length && before[same] === after[same]) {
+            same++;
+        }
+
+        for (let i = same; i < before.length; i++) {
+            for (const type of ["keydown", "keyup"]) {
+                tell(new KeyboardEvent(type, { key: "Backspace", code: "Backspace", bubbles: true }));
+            }
+        }
+
+        const added = after.slice(same).join("");
+        if (added) {
+            tell(new CompositionEvent("compositionend", { data: added, bubbles: true }));
+        }
+    });
+}
+
 // The login page's fields as the real login form (BrowserLoginForm.cs): its username, password and
 // Log in, each laid over the field the app draws (place), in the theme's colours. What's typed (or
 // filled in by the browser) is reported as it changes; Log in (or Enter) submits the form into the
