@@ -357,7 +357,7 @@ public sealed class HttpAuthService : IAuthService
     {
         // A typed login starts a new session; the others say when theirs began (see LoginRequest).
         var since = sessionHow == "typed" ? null : SessionStartOf(userName);
-        var request = new LoginRequest(userName, password, sessionHow, since, ClientDescription);
+        var request = new LoginRequest(userName, password, sessionHow, since, ClientDescription, DeviceId, SystemName, Lyrious.UILib.ReleaseNotes.AppVersion);
         // Throws when the server can't be reached (or CORS blocks the call).
         using var response = await http.PostAsJsonAsync("api/auth/login", request, ClientJsonContext.Default.LoginRequest, cancellationToken);
 
@@ -368,7 +368,7 @@ public sealed class HttpAuthService : IAuthService
             if (response.Headers.Contains("X-Lyrious-Logged-Out"))
             {
                 store.Set(SessionStartKey(userName), null);
-                return new LoginResult(null, L.T("You've been logged out on all devices. Log in again with your password."), LoggedOutEverywhere: true);
+                return new LoginResult(null, L.T("You've been logged out on this device. Log in again with your password."), LoggedOutEverywhere: true);
             }
 
             return LoginResult.Failure(L.T("Wrong username or password."));
@@ -436,14 +436,45 @@ public sealed class HttpAuthService : IAuthService
     private static string ClientDescription
         => $"Lyrious {Lyrious.UILib.ReleaseNotes.AppVersion}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}";
 
+    /// <summary>This device's id, the same at every login here (made the first time).</summary>
+    private System.Guid DeviceId
+    {
+        get
+        {
+            if (!System.Guid.TryParse(store.Get(SettingKeys.DeviceId), out var id))
+            {
+                id = System.Guid.NewGuid();
+                store.Set(SettingKeys.DeviceId, id.ToString());
+            }
+
+            return id;
+        }
+    }
+
+    /// <summary>The device's system as its owner knows it, e.g. "macOS 26.2"; null in a browser, whose requests say what it is.</summary>
+    private static string? SystemName
+    {
+        get
+        {
+            var version = System.Environment.OSVersion.Version;
+            return OperatingSystem.IsBrowser() ? null
+                : OperatingSystem.IsIOS() ? $"iOS {version.Major}.{version.Minor}"
+                : OperatingSystem.IsMacOS() ? $"macOS {version.Major}.{version.Minor}"
+                : OperatingSystem.IsAndroid() ? "Android"
+                // Windows 11 still calls itself 10; its builds start at 22000.
+                : OperatingSystem.IsWindows() ? (version.Build >= 22000 ? "Windows 11" : "Windows 10")
+                : "Linux";
+        }
+    }
+
     /// <summary>
-    /// Raised (on any thread) when a site manager has logged the member out on all devices: the
+    /// Raised (on any thread) when the member has been logged out on all devices, or on this one: the
     /// server said so, or refused this session's login made again in the background. The app logs
     /// out and forgets the saved password.
     /// </summary>
     public event System.Action? LoggedOutEverywhere;
 
-    /// <summary>The member was logged out on all devices (the live connection said so): forgets this session's login.</summary>
+    /// <summary>The member was logged out on all devices, or on this one (the live connection said so): forgets this session's login.</summary>
     internal void EndSessionEverywhere()
     {
         if (sessionUserName is { } userName)

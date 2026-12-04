@@ -180,6 +180,15 @@ namespace Lyrious.UILib.Setlists
 		/// <summary>Another member's logins, newest first, for a site manager. Needs the server.</summary>
 		Task<IReadOnlyList<LoginEntry>> GetMemberLoginsAsync(Guid memberId, CancellationToken cancellationToken = default);
 
+		/// <summary>The devices the logged-in member is logged in on, the last used first; or another member's, for a site manager. Needs the server.</summary>
+		Task<IReadOnlyList<MemberDevice>> GetDevicesAsync(Guid? memberId = null, CancellationToken cancellationToken = default);
+
+		/// <summary>Names one of the logged-in member's devices, or another member's as a site manager. Needs the server.</summary>
+		Task RenameDeviceAsync(Guid deviceId, string name, Guid? memberId = null, CancellationToken cancellationToken = default);
+
+		/// <summary>Logs out one of the logged-in member's devices, which forgets the saved password, or another member's as a site manager. Needs the server.</summary>
+		Task LogOutDeviceAsync(Guid deviceId, Guid? memberId = null, CancellationToken cancellationToken = default);
+
 		/// <summary>Replaces the logged-in member's own settings (a JSON object). Needs the server: throws if it can't be reached.</summary>
 		Task SaveMySettingsAsync(string settings, CancellationToken cancellationToken = default);
 
@@ -463,6 +472,13 @@ namespace Lyrious.UILib.Setlists
 	/// <param name="Client">The app and system it came from, if known.</param>
 	public sealed record LoginEntry(DateTime At, string How, string Result, string? Address, string? Client);
 
+	/// <summary>A device a member is logged in on.</summary>
+	/// <param name="Name">The name they've given it; null if none.</param>
+	/// <param name="System">What it is, e.g. "macOS 26.2" or "Chrome, Android"; empty if not known.</param>
+	/// <param name="Version">The app's version there at the last login; empty if not known.</param>
+	/// <param name="IsThis">Whether it's the device in use.</param>
+	public sealed record MemberDevice(Guid Id, string? Name, string System, string Version, DateTime FirstLogin, DateTime LastLogin, bool IsThis);
+
 	/// <summary>A member as the site manager's page lists them.</summary>
 	public sealed record SiteMember(Guid Id, string Name, string UserName, DateTime? LastLogin);
 
@@ -589,6 +605,9 @@ namespace Lyrious.UILib.Setlists
 		public Task SetMemberPasswordAsync(Guid memberId, string password, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task LogMemberOutEverywhereAsync(Guid memberId, CancellationToken cancellationToken = default) => throw NotConnected();
 		public Task<IReadOnlyList<LoginEntry>> GetMemberLoginsAsync(Guid memberId, CancellationToken cancellationToken = default) => throw NotConnected();
+		public Task<IReadOnlyList<MemberDevice>> GetDevicesAsync(Guid? memberId = null, CancellationToken cancellationToken = default) => throw NotConnected();
+		public Task RenameDeviceAsync(Guid deviceId, string name, Guid? memberId = null, CancellationToken cancellationToken = default) => throw NotConnected();
+		public Task LogOutDeviceAsync(Guid deviceId, Guid? memberId = null, CancellationToken cancellationToken = default) => throw NotConnected();
 		public event Action<string>? MySettingsChanged { add { } remove { } }
 		public Task<MySongSetting> GetMySongSettingAsync(Guid songId, CancellationToken cancellationToken = default) => Task.FromResult(MySongSetting.None);
 		public Task SaveMySongSettingAsync(Guid songId, MySongSetting setting, CancellationToken cancellationToken = default) => throw NotConnected();

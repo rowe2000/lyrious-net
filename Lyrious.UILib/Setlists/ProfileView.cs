@@ -12,8 +12,8 @@ namespace Lyrious.UILib.Setlists
 {
 	/// <summary>
 	/// The logged-in member's own page: their name (shown to the band, changed here), their email
-	/// address and their password (each changed with a code emailed to them), forgetting the password
-	/// saved on this device (when one is), and logging out.
+	/// address and their password (each changed with a code emailed to them), the devices they're logged
+	/// in on, forgetting the password saved on this device (when one is), and logging out.
 	/// </summary>
 	public sealed class ProfileView : UserControl
 	{
@@ -42,6 +42,8 @@ namespace Lyrious.UILib.Setlists
 					EmailSection(auth),
 					PhoneSection(auth),
 					PasswordSection(auth),
+					Section(L.T("Devices")),
+					new DevicesList(service),
 				},
 			};
 

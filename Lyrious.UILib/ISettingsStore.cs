@@ -84,6 +84,9 @@ namespace Lyrious.UILib
 		/// <summary>The member id this device uses without an account (see <see cref="Login.IAuthService.StartGuestSession"/>), kept so its songbook is the same each time.</summary>
 		public const string GuestMemberId = "guest-member-id";
 
+		/// <summary>This device's id, made by the app at its first login and sent with every login, so the member's devices can be told apart.</summary>
+		public const string DeviceId = "device-id";
+
 		/// <summary>The username (or email or phone) last logged in with on this device, filled in on the login page.</summary>
 		public const string LastUserName = "last-user-name";
 

@@ -841,10 +841,10 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
-		/// <summary>The Site manager page (every band and member), for a member logged in elevated.</summary>
-		private void OpenSiteManager()
+		/// <summary>The Site manager page with every band, or every member, for a member logged in elevated.</summary>
+		private void OpenSiteManager(bool members = false)
 		{
-			page.Content = new SiteManagerView(service, ShowGroupMembersInlineAsync, ShowGroupSettingsAsync, user.UserName);
+			page.Content = new SiteManagerView(service, ShowGroupMembersInlineAsync, ShowGroupSettingsAsync, members, user.UserName);
 		}
 
 		// Ctrl/⌘+M asked for the Site manager page before logging in elevated: it opens once they have.
@@ -2645,20 +2645,32 @@ namespace Lyrious.UILib.Setlists
 				header.Children.Add(soundFiles);
 			}
 
-			// A site manager's page: every band and member (see SiteManagerView), last of the upper part.
+			// A site manager's pages: every band, every member (see SiteManagerView) and exporting, last of the upper part.
 			// Shown only while logged in elevated (see OnSiteManagerChanged and the Profile page's tool).
 			{
 				var siteManager = DrawerItem(L.T("Site manager"));
-				siteManagerButton = siteManager;
-				siteManager.IsVisible = App.AuthService.IsSiteManager;
-				App.AuthService.SiteManagerChanged += OnSiteManagerChanged;
-				siteManager.Click += (_, _) =>
-				{
-					OpenFromDrawer();
-					OpenSiteManager();
-				};
 				WithDrawerIcon(siteManager, AppIcons.SiteManager);
-				header.Children.Add(siteManager);
+				siteManagerItem = DrawerGroup(siteManager, () => Task.FromResult<IReadOnlyList<DrawerSub>>(
+				[
+					new(L.T("Groups"), () =>
+					{
+						OpenFromDrawer();
+						OpenSiteManager();
+					}),
+					new(L.T("Members"), () =>
+					{
+						OpenFromDrawer();
+						OpenSiteManager(members: true);
+					}),
+					new(L.T("Export"), () =>
+					{
+						OpenFromDrawer();
+						page.Content = new ExportView(service);
+					}),
+				]));
+				siteManagerItem.IsVisible = App.AuthService.IsSiteManager;
+				App.AuthService.SiteManagerChanged += OnSiteManagerChanged;
+				header.Children.Add(siteManagerItem);
 			}
 
 			// An icon before each item's text.
@@ -6470,8 +6482,8 @@ namespace Lyrious.UILib.Setlists
 			page.Content = view;
 		}
 
-		// The drawer's Site manager item (null for members who can't log in elevated).
-		private Button? siteManagerButton;
+		// The drawer's Site manager item with its sub items (shown only while logged in elevated).
+		private Control? siteManagerItem;
 
 		/// <summary>
 		/// Logged in elevated (or no longer): the Site manager item shows (or hides), and a sync fetches
@@ -6480,14 +6492,14 @@ namespace Lyrious.UILib.Setlists
 		private void OnSiteManagerChanged() => Dispatcher.UIThread.Post(() =>
 		{
 			var on = App.AuthService.IsSiteManager;
-			if (siteManagerButton != null)
+			if (siteManagerItem != null)
 			{
-				siteManagerButton.IsVisible = on;
+				siteManagerItem.IsVisible = on;
 			}
 
 			// Elevated (from the Profile page), or no longer while on the Site manager page: a sync (every
 			// band now, or only their own again), then back to the start page (the song's lyrics).
-			if (on || page.Content is SiteManagerView)
+			if (on || page.Content is SiteManagerView or ExportView)
 			{
 				// (After Ctrl/⌘+M, to the Site manager page instead.)
 				var toSiteManager = on && openSiteManagerWhenElevated;

@@ -48,7 +48,10 @@ public class LyriousHub(LyriousRepository repo, HubConnectionRegistry registry) 
 	/// <summary>Sent to a member's other connections when they change their own settings (see api/member/me/settings): (settings as a JSON object string).</summary>
 	public const string SettingsChangedMethod = "SettingsChanged";
 
-	/// <summary>Sent to a member's connections when a site manager logs them out on all devices: the app logs out and forgets the saved password.</summary>
+	/// <summary>The channel of a member's device (its connections), to log it out at once.</summary>
+	public static string DeviceName(Guid memberId, Guid deviceId) => $"device:{memberId}:{deviceId}";
+
+	/// <summary>Sent to a member's connections when they're logged out on all devices, or on that one: the app logs out and forgets the saved password.</summary>
 	public const string LoggedOutEverywhereMethod = "LoggedOutEverywhere";
 
 	public override async Task OnConnectedAsync()
@@ -58,6 +61,11 @@ public class LyriousHub(LyriousRepository repo, HubConnectionRegistry registry) 
 		repo.SetIdentity(Context.User?.Identity);
 		// Opening the app (connected) counts as logging in, also with a saved login.
 		repo.RecordLogin();
+		if (repo.Me is { } member && LyriousRepository.DeviceIdOf(Context.User?.Identity) is { } deviceId)
+		{
+			await Groups.AddToGroupAsync(Context.ConnectionId, DeviceName(member.Id, deviceId));
+		}
+
 		var groupIds = repo.GetMyGroupIds();
 		foreach (var groupId in groupIds)
 		{

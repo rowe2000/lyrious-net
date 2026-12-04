@@ -33,6 +33,9 @@ public class LyriousContext : LocalContext<Member, Role>
 	/// <summary>The members' logins, for site managers (see <see cref="LoginLog"/>).</summary>
 	public DbSet<LoginLog> LoginLogs { get; set; }
 
+	/// <summary>The devices the members have logged in on (see <see cref="Device"/>).</summary>
+	public DbSet<Device> Devices { get; set; }
+
 	/// <summary>
 	/// Creates the database if there is none, and brings an existing one up to date: EnsureCreated
 	/// doesn't add columns that were added to the model after the database was made, so they're
@@ -66,6 +69,7 @@ public class LyriousContext : LocalContext<Member, Role>
 			AddColumnIfMissing(nameof(Setlists), nameof(Setlist.IsHidden), sqlite ? "INTEGER NOT NULL DEFAULT 0" : "bit NOT NULL DEFAULT 0");
 			AddColumnIfMissing(nameof(Members), nameof(Member.SessionsEndedAt), sqlite ? "TEXT NULL" : "datetime2 NULL");
 			CreateLoginLogsIfMissing(sqlite);
+			CreateDevicesIfMissing(sqlite);
 			CreateSessionRecordingsIfMissing(sqlite);
 		}
 
@@ -175,6 +179,29 @@ public class LyriousContext : LocalContext<Member, Role>
 			      [MemberId] uniqueidentifier NOT NULL, [At] datetime2 NOT NULL,
 			      [How] nvarchar(20) NOT NULL DEFAULT '', [Result] nvarchar(20) NOT NULL DEFAULT '',
 			      [Address] nvarchar(64) NULL, [Client] nvarchar(200) NULL);
+			  END
+			  """);
+	}
+
+	/// <summary>The members' devices (added after the first databases were made).</summary>
+	private void CreateDevicesIfMissing(bool sqlite)
+	{
+		ExecuteSql(sqlite
+			? """
+			  CREATE TABLE IF NOT EXISTS "Devices" (
+			    "MemberId" TEXT NOT NULL, "DeviceId" TEXT NOT NULL,
+			    "Name" TEXT NULL, "System" TEXT NOT NULL DEFAULT '', "Version" TEXT NOT NULL DEFAULT '',
+			    "FirstLoginAt" TEXT NOT NULL, "LastLoginAt" TEXT NOT NULL, "EndedAt" TEXT NULL,
+			    CONSTRAINT "PK_Devices" PRIMARY KEY ("MemberId", "DeviceId"))
+			  """
+			: """
+			  IF OBJECT_ID('Devices') IS NULL
+			  BEGIN
+			    CREATE TABLE [Devices] (
+			      [MemberId] uniqueidentifier NOT NULL, [DeviceId] uniqueidentifier NOT NULL,
+			      [Name] nvarchar(100) NULL, [System] nvarchar(100) NOT NULL DEFAULT '', [Version] nvarchar(50) NOT NULL DEFAULT '',
+			      [FirstLoginAt] datetime2 NOT NULL, [LastLoginAt] datetime2 NOT NULL, [EndedAt] datetime2 NULL,
+			      CONSTRAINT [PK_Devices] PRIMARY KEY ([MemberId], [DeviceId]));
 			  END
 			  """);
 	}

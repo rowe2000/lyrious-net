@@ -15,7 +15,7 @@ namespace Lyrious.UILib.Login
 		Task<LoginResult> LoginAsync(string userName, string password, CancellationToken cancellationToken = default, bool saved = false);
 
 		/// <summary>
-		/// Raised (on any thread) when a site manager has logged the member out on all their devices,
+		/// Raised (on any thread) when the member has been logged out on all their devices, or on this one,
 		/// once this device hears of it: the session has ended, and the saved password should be forgotten.
 		/// </summary>
 		event System.Action? LoggedOutEverywhere;
@@ -152,7 +152,7 @@ namespace Lyrious.UILib.Login
 	/// <param name="PhoneNumber">The phone number registered with instead of an email address (then <paramref name="Email"/> is null, and the code was texted).</param>
 	public sealed record Registration(string UserName, string Password, string DisplayName, string? Email, string? Code = null, string? Language = null, string? PhoneNumber = null);
 
-	/// <param name="LoggedOutEverywhere">Refused because a site manager logged the member out on all devices since: the saved password should be forgotten.</param>
+	/// <param name="LoggedOutEverywhere">Refused because the member was logged out on all devices, or on this one, since: the saved password should be forgotten.</param>
 	public sealed record LoginResult(AuthenticatedUser? User, string? Error, bool LoggedOutEverywhere = false)
 	{
 		public bool Succeeded => User != null;

@@ -1693,8 +1693,32 @@ public sealed class HttpSetlistService : ISetlistService
             .ToArray();
     }
 
+    public async Task<IReadOnlyList<MemberDevice>> GetDevicesAsync(Guid? memberId = null, CancellationToken cancellationToken = default)
+    {
+        using var response = await SendForMemberAsync(HttpMethod.Get, DevicesPath(memberId), null, cancellationToken);
+        var devices = await response.Content.ReadFromJsonAsync(ClientJsonContext.Default.DeviceDtoArray, cancellationToken) ?? [];
+        return devices
+            .Select(device => new MemberDevice(
+                device.DeviceId, device.Name, device.System ?? "", device.Version ?? "",
+                DateTime.SpecifyKind(device.FirstLoginAt, DateTimeKind.Utc), DateTime.SpecifyKind(device.LastLoginAt, DateTimeKind.Utc), device.IsThis))
+            .ToArray();
+    }
+
+    public async Task RenameDeviceAsync(Guid deviceId, string name, Guid? memberId = null, CancellationToken cancellationToken = default)
+    {
+        using var response = await SendForMemberAsync(HttpMethod.Put, $"{DevicesPath(memberId)}/{deviceId}/name", name, cancellationToken);
+    }
+
+    public async Task LogOutDeviceAsync(Guid deviceId, Guid? memberId = null, CancellationToken cancellationToken = default)
+    {
+        using var response = await SendForMemberAsync(HttpMethod.Post, $"{DevicesPath(memberId)}/{deviceId}/log-out", null, cancellationToken);
+    }
+
+    /// <summary>Where a member's devices are on the server; the logged-in member's own when none is given.</summary>
+    private string DevicesPath(Guid? memberId) => $"api/auth/members/{memberId ?? auth.MemberId}/devices";
+
     /// <summary>
-    /// A site manager's call about another member's account (api/auth/members/...), with
+    /// A call about a member's account (api/auth/members/...), mostly a site manager's, with
     /// <paramref name="value"/> as its body when given. Throws with the server's reason when it refuses.
     /// </summary>
     private async Task<HttpResponseMessage> SendForMemberAsync(HttpMethod method, string path, string? value, CancellationToken cancellationToken)

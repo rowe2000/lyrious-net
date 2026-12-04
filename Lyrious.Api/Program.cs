@@ -150,17 +150,17 @@ internal class Program
 
 						return Task.CompletedTask;
 					},
-					// A token from before the member was logged out on all devices no longer works: 401,
+					// A token from before the member was logged out (on all devices, or on its own) no longer works: 401,
 					// so the app logs in again, which is refused for it too (see AuthController.Login).
 					OnTokenValidated = context =>
 					{
 						if (context.Principal?.Identity is System.Security.Claims.ClaimsIdentity identity && identity.Name is { Length: > 0 } name)
 						{
 							var database = context.HttpContext.RequestServices.GetRequiredService<LyriousContext>();
-							var ended = database.Members.Where(member => member.UserName == name).Select(member => member.SessionsEndedAt).FirstOrDefault();
-							if (LyriousRepository.IsEndedSession(identity, ended))
+							var member = database.Members.Where(member => member.UserName == name).Select(member => new { member.Id, member.SessionsEndedAt }).FirstOrDefault();
+							if (member != null && LyriousRepository.IsEndedSession(identity, LyriousRepository.SessionsEndedAt(database, identity, member.Id, member.SessionsEndedAt)))
 							{
-								context.Fail("Logged out on all devices.");
+								context.Fail("Logged out.");
 							}
 						}
 

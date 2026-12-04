@@ -6,7 +6,12 @@ namespace Lyrious.Client;
 /// <param name="How">"typed", "saved" (the saved password, at start) or "renewed" (again in the background).</param>
 /// <param name="Since">For a saved or renewed login: when this device's session began (the server's <see cref="LoginResponse.SessionStart"/>).</param>
 /// <param name="Client">The app and system, for the login log.</param>
-internal sealed record LoginRequest(string Username, string Password, string? How = null, System.DateTime? Since = null, string? Client = null);
+/// <param name="DeviceId">This device's id, for the member's list of devices.</param>
+/// <param name="System">The device's system; null in a browser, which says it itself.</param>
+/// <param name="Version">The app's version.</param>
+internal sealed record LoginRequest(
+    string Username, string Password, string? How = null, System.DateTime? Since = null, string? Client = null,
+    System.Guid? DeviceId = null, string? System = null, string? Version = null);
 
 /// <param name="SessionStart">When this device's session began (UTC), sent back with its later saved or renewed logins.</param>
 internal sealed record LoginResponse(string? Token, MemberProfile? Member, bool IsSiteManager = false, bool CanElevate = false, System.DateTime? SessionStart = null);
@@ -19,6 +24,9 @@ internal sealed record ValueRequest(string? Value);
 
 /// <summary>One login to a member's account, from the login log.</summary>
 internal sealed record LoginLogDto(System.DateTime At, string? How, string? Result, string? Address, string? Client);
+
+/// <summary>A device a member is logged in on.</summary>
+internal sealed record DeviceDto(System.Guid DeviceId, string? Name, string? System, string? Version, System.DateTime FirstLoginAt, System.DateTime LastLoginAt, bool IsThis);
 
 internal sealed record ElevateRequest(string Password);
 
@@ -128,6 +136,7 @@ internal sealed record MembershipDto(System.Guid Id, int RoleEnum, int Membershi
 [JsonSerializable(typeof(MemberAccountDto))]
 [JsonSerializable(typeof(ValueRequest))]
 [JsonSerializable(typeof(LoginLogDto[]))]
+[JsonSerializable(typeof(DeviceDto[]))]
 [JsonSerializable(typeof(RegisterRequest))]
 [JsonSerializable(typeof(ChangePasswordRequest))]
 [JsonSerializable(typeof(EmailCodeRequest))]

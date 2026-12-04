@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Security.Principal;
 using Lyrious.CoreLib.Enums;
 using Lyrious.CoreLib.Models;
@@ -310,7 +311,27 @@ public class LyriousRepository(LyriousContext context)
 		var member = identity != null ? context.Members.FirstOrDefault(o => o.UserName == identity.Name) : null;
 		// A disabled member is no one here, also with a token from before they were disabled; and so is
 		// one with a token from before they were logged out on all devices (e.g. on the live connection).
-		Me = member != null && (IsDisabled(member) || IsEndedSession(identity as System.Security.Claims.ClaimsIdentity, member.SessionsEndedAt)) ? null : member;
+		Me = member != null && (IsDisabled(member) || IsEndedSession(identity as System.Security.Claims.ClaimsIdentity, SessionsEndedAt(context, identity, member.Id, member.SessionsEndedAt))) ? null : member;
+		deviceId = Me != null ? DeviceIdOf(identity) : null;
+	}
+
+	// The device the current identity's login was made on, if its token says.
+	private Guid? deviceId;
+
+	/// <summary>The device the login was made on, as its token says; null from older apps.</summary>
+	public static Guid? DeviceIdOf(IIdentity? identity)
+		=> Guid.TryParse((identity as System.Security.Claims.ClaimsIdentity)?.FindFirst(Device.Claim)?.Value, out var id) ? id : null;
+
+	/// <summary>
+	/// When the login's sessions were last ended: the member logged out on all devices
+	/// (<paramref name="onAllDevices"/>), or on the device the login was made on, whichever is later.
+	/// </summary>
+	public static DateTime? SessionsEndedAt(LyriousContext context, IIdentity? identity, Guid memberId, DateTime? onAllDevices)
+	{
+		var onDevice = DeviceIdOf(identity) is { } id
+			? context.Devices.Where(device => device.MemberId == memberId && device.DeviceId == id).Select(device => device.EndedAt).FirstOrDefault()
+			: null;
+		return onDevice > onAllDevices || onAllDevices == null ? onDevice : onAllDevices;
 	}
 
 	/// <summary>
@@ -534,6 +555,13 @@ public class LyriousRepository(LyriousContext context)
 
 		Me.LastLoginAt = DateTime.Now;
 		context.SaveChanges();
+		if (deviceId is { } id)
+		{
+			var meId = Me.Id;
+			var now = DateTime.UtcNow;
+			context.Devices.Where(device => device.MemberId == meId && device.DeviceId == id)
+				.ExecuteUpdate(set => set.SetProperty(device => device.LastLoginAt, now));
+		}
 	}
 
 	/// <summary>

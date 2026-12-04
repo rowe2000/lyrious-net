@@ -10,6 +10,9 @@
 - **Phone number**: verify it with a code by SMS. A verified phone number can get your codes by SMS
   instead of email, e.g. when you've forgotten your password. **Remove phone number** takes it away.
 - **Change password**: your current password, then the new one twice.
+- **Devices**: every device you're logged in on, with Lyrious's version there and the last login. Click a
+  name to change it. **Log out…** logs out a device you've lost or no longer use; it needs your
+  password to log in again.
 - **Forget saved password**: the password is no longer saved on this device.
 - **Log out**.
 

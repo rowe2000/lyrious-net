@@ -62,7 +62,8 @@ public sealed class JwtSettings
 	};
 
 	/// <param name="siteManager">Marks the token as an elevated login (see LyriousRepository.SiteManagerClaim): site-manager rights.</param>
-	public string CreateToken(Member member, bool siteManager = false)
+	/// <param name="deviceId">The device the login is made on, so logging it out ends the token (see <see cref="Device"/>).</param>
+	public string CreateToken(Member member, bool siteManager = false, Guid? deviceId = null)
 	{
 		var claims = new List<Claim>
 		{
@@ -75,6 +76,11 @@ public sealed class JwtSettings
 		if (siteManager)
 		{
 			claims.Add(new Claim(Lyrious.CoreLib.LyriousRepository.SiteManagerClaim, "true"));
+		}
+
+		if (deviceId is { } device)
+		{
+			claims.Add(new Claim(Device.Claim, device.ToString()));
 		}
 
 		var token = new JwtSecurityToken(

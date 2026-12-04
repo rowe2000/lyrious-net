@@ -12,8 +12,8 @@ using Lyrious.UILib.Localization;
 namespace Lyrious.UILib.Setlists
 {
 	/// <summary>
-	/// The site manager's page (left drawer → Site manager, for a member the server names as one, see
-	/// <see cref="Login.IAuthService.IsSiteManager"/>): every band and every member.
+	/// The site manager's pages (left drawer → Site manager → Groups or Members, for a member the server
+	/// names as one, see <see cref="Login.IAuthService.IsSiteManager"/>): every band, or every member.
 	/// <list type="bullet">
 	/// <item>A band: its name (changed here), its members (the band page for that band alone, as its
 	/// admin), and its band settings, here.</item>
@@ -27,12 +27,12 @@ namespace Lyrious.UILib.Setlists
 		private readonly ISetlistService service;
 		private readonly Func<Guid, ContentControl, Task> showGroupMembers;
 		private readonly Func<Guid, ContentControl, Task> showGroupSettings;
-		private readonly StackPanel groups = new() { Spacing = 6 };
-		private readonly StackPanel members = new() { Spacing = 6 };
-		// The tabs' headers, with the number of bands and members the search shows.
-		private readonly TextBlock groupsTitle = new() { FontSize = 16 };
-		private readonly TextBlock membersTitle = new() { FontSize = 16 };
-		private readonly TextBox filter = new() { PlaceholderText = L.T("Search groups and members"), MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 240 };
+		// Whether the members are listed; else the bands.
+		private readonly bool showMembers;
+		private readonly StackPanel list = new() { Spacing = 6 };
+		// Above the list, with the number of bands or members the search shows.
+		private readonly TextBlock listTitle = new() { FontSize = 20, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 16, 0, 0) };
+		private readonly TextBox filter = new() { MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 240 };
 		private IReadOnlyList<GroupSummary> allGroups = [];
 		private IReadOnlyDictionary<Guid, IReadOnlyList<GroupMember>> groupMembers = new Dictionary<Guid, IReadOnlyList<GroupMember>>();
 		private IReadOnlyList<SiteMember> allMembers = [];
@@ -45,16 +45,16 @@ namespace Lyrious.UILib.Setlists
 		// Closes the band shown with its Members or Settings open: only one band at a time is.
 		private Action? closeOpenGroup;
 
-		// Puts each band and member shown back to its details (Members, Settings, User settings closed).
-		private readonly List<Action> resetRows = [];
-
 		private sealed record GroupContent(int Songs, int Setlists, int Sessions, DateTime? LastSession);
 
 		/// <param name="showGroupMembers">Puts the band's members (their roles, inviting) in the place given.</param>
 		/// <param name="showGroupSettings">Puts the band's settings in the place given.</param>
+		/// <param name="showMembers">Lists the members; else the bands.</param>
 		/// <param name="myUserName">The site manager's own username: their own account can't be disabled here.</param>
-		public SiteManagerView(ISetlistService service, Func<Guid, ContentControl, Task> showGroupMembers, Func<Guid, ContentControl, Task> showGroupSettings, string? myUserName = null)
+		public SiteManagerView(ISetlistService service, Func<Guid, ContentControl, Task> showGroupMembers, Func<Guid, ContentControl, Task> showGroupSettings, bool showMembers, string? myUserName = null)
 		{
+			this.showMembers = showMembers;
+			filter.PlaceholderText = showMembers ? L.T("Search members") : L.T("Search groups");
 			this.service = service;
 			this.showGroupMembers = showGroupMembers;
 			this.showGroupSettings = showGroupSettings;
@@ -68,51 +68,24 @@ namespace Lyrious.UILib.Setlists
 			searchIcon.IsHitTestVisible = false;
 			filter.InnerLeftContent = searchIcon;
 
-			// The intro and the search above two tabs, Bands and Members (with how many the search
-			// shows); each tab's list scrolls on its own.
+			// The server's version and the search above the list, which scrolls on its own.
 			var top = new StackPanel
 			{
 				Spacing = 12,
 				Children =
 				{
-					new TextBlock
-					{
-						Text = L.T("As site manager you can see and change every group and member: rename groups, change their members and settings, and change members' names, settings, email addresses, phone numbers and passwords, log them out on all devices and read their logins. Other members' private groups stay private."),
-						TextWrapping = TextWrapping.Wrap,
-						Opacity = 0.75,
-					},
 					ServerVersionLine(),
-					ExportRow(),
 					filter,
 				},
 			};
 			DockPanel.SetDock(top, Dock.Top);
-			static ScrollViewer Scrolling(Control list) => new()
+			DockPanel.SetDock(listTitle, Dock.Top);
+			var scroller = new ScrollViewer
 			{
 				Content = new Border { Child = list, Margin = new Thickness(0, 8, 0, 16) },
 				HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
 			};
-			var tabs = new TabControl
-			{
-				// Another tab: its bands and members are shown with their details again.
-				Margin = new Thickness(0, 8, 0, 0),
-				ItemsSource = new[]
-				{
-					new TabItem { Header = groupsTitle, Content = Scrolling(groups) },
-					new TabItem { Header = membersTitle, Content = Scrolling(members) },
-				},
-			};
-			tabs.SelectionChanged += (_, e) =>
-			{
-				if (e.Source == tabs)
-				{
-					foreach (var reset in resetRows)
-					{
-						reset();
-					}
-				}
-			};
-			Content = PageLayout.Page(L.T("Site manager"), new DockPanel { Children = { top, tabs } }, closable: true, icon: AppIcons.SiteManager);
+			Content = PageLayout.Page(L.T("Site manager"), new DockPanel { Children = { top, listTitle, scroller } }, closable: true, icon: AppIcons.SiteManager);
 			_ = LoadAsync();
 		}
 
@@ -141,7 +114,8 @@ namespace Lyrious.UILib.Setlists
 					disabledMembers = [];
 				}
 				groupContent = [];
-				foreach (var group in allGroups)
+				// Shown with the bands only.
+				foreach (var group in showMembers ? [] : allGroups)
 				{
 					var songs = await service.GetSongbookSongsAsync(group.Id);
 					var setlists = await service.GetSetlistsAsync(group.Id);
@@ -153,16 +127,30 @@ namespace Lyrious.UILib.Setlists
 			}
 			catch (Exception ex)
 			{
-				groups.Children.Clear();
-				groups.Children.Add(Message(L.T("Couldn't read the groups and members. {0}", ex.Message), error: true));
+				list.Children.Clear();
+				list.Children.Add(Message(L.T("Couldn't read the groups and members. {0}", ex.Message), error: true));
 			}
 		}
 
-		/// <summary>The bands and members that match the search (by name, username or a band's name).</summary>
+		/// <summary>The bands, or the members, that match the search (by name, username or a band's name).</summary>
 		private void Show()
 		{
 			var text = filter.Text?.Trim() ?? "";
 			bool Matches(string? value) => text.Length == 0 || (value?.Contains(text, StringComparison.CurrentCultureIgnoreCase) ?? false);
+
+			list.Children.Clear();
+			closeOpenGroup = null;
+			if (!showMembers)
+			{
+				var shownGroups = allGroups.Where(group => Matches(group.Name)).ToList();
+				listTitle.Text = L.T("Groups ({0})", shownGroups.Count);
+				foreach (var group in shownGroups)
+				{
+					list.Children.Add(GroupRow(group));
+				}
+
+				return;
+			}
 
 			// Each member's bands: the band, and their place in it (role, invited, joined, online).
 			var groupsById = allGroups.ToDictionary(group => group.Id);
@@ -178,24 +166,13 @@ namespace Lyrious.UILib.Setlists
 						.ThenBy(membership => membership.Group.Name, StringComparer.CurrentCultureIgnoreCase)
 						.ToList());
 
-			var shownGroups = allGroups.Where(group => Matches(group.Name)).ToList();
-			groupsTitle.Text = L.T("Groups ({0})", shownGroups.Count);
-			groups.Children.Clear();
-			closeOpenGroup = null;
-			resetRows.Clear();
-			foreach (var group in shownGroups)
-			{
-				groups.Children.Add(GroupRow(group));
-			}
-
 			var shownMembers = allMembers
 				.Where(member => Matches(member.Name) || Matches(member.UserName) || (membershipsOf.GetValueOrDefault(member.Id)?.Any(membership => Matches(membership.Group.Name)) ?? false))
 				.ToList();
-			membersTitle.Text = L.T("Members ({0})", shownMembers.Count);
-			members.Children.Clear();
+			listTitle.Text = L.T("Members ({0})", shownMembers.Count);
 			foreach (var member in shownMembers)
 			{
-				members.Children.Add(MemberRow(member, membershipsOf.GetValueOrDefault(member.Id) ?? []));
+				list.Children.Add(MemberRow(member, membershipsOf.GetValueOrDefault(member.Id) ?? []));
 			}
 		}
 
@@ -254,12 +231,6 @@ namespace Lyrious.UILib.Setlists
 			// The whole band (its members or settings too) scrolled into view, once laid out.
 			Control? card = null;
 			void FitInView() => Avalonia.Threading.Dispatcher.UIThread.Post(() => card?.BringIntoView(), Avalonia.Threading.DispatcherPriority.Background);
-
-			resetRows.Add(() =>
-			{
-				Close();
-				Opened(false);
-			});
 
 			void Opened(bool on)
 			{
@@ -443,9 +414,8 @@ namespace Lyrious.UILib.Setlists
 					saveSettings,
 				},
 			};
-			// One of User settings, Account and Logins open at a time, in place of the details.
+			// One of User settings, Account, Devices and Logins open at a time, in place of the details.
 			var panels = new List<(Button Button, Control Panel)>();
-			resetRows.Add(() => OpenPanel(null));
 
 			void OpenPanel(Control? open)
 			{
@@ -549,6 +519,19 @@ namespace Lyrious.UILib.Setlists
 				}
 			};
 
+			// The devices they're logged in on, read anew each time it's opened.
+			var devicesButton = new Button { Content = L.T("Devices"), VerticalAlignment = VerticalAlignment.Center };
+			ToolTip.SetTip(devicesButton, L.T("The devices they're logged in on, with the app's version and the last login"));
+			var devicesPanel = new ContentControl { IsVisible = false };
+			panels.Add((devicesButton, devicesPanel));
+			devicesButton.Click += (_, _) =>
+			{
+				if (TogglePanel(devicesPanel))
+				{
+					devicesPanel.Content = new DevicesList(service, member.Id);
+				}
+			};
+
 			// The login log: when, how, whether it worked and from where.
 			var loginsButton = new Button { Content = L.T("Logins"), VerticalAlignment = VerticalAlignment.Center };
 			ToolTip.SetTip(loginsButton, L.T("When and from where they logged in, and the logins that were refused"));
@@ -584,24 +567,22 @@ namespace Lyrious.UILib.Setlists
 				}
 			};
 
+			// The name, with its actions at the right; under it on a narrow screen, where they'd leave it no room.
+			var actions = new WrapPanel { ItemSpacing = 4, LineSpacing = 4, HorizontalAlignment = HorizontalAlignment.Right, Children = { disable, accountButton, devicesButton, loginsButton, settingsButton } };
+			var nameLine = new DockPanel { Children = { Docked(actions, Dock.Right), name } };
+			nameLine.SizeChanged += (_, e) => DockPanel.SetDock(actions, e.NewSize.Width < 560 ? Dock.Bottom : Dock.Right);
+
 			return Card(new StackPanel
 			{
 				Spacing = 2,
 				Children =
 				{
-					// The name, with its actions at the right (they wrap on a narrow screen).
-					new DockPanel
-					{
-						Children =
-						{
-							Docked(new WrapPanel { ItemSpacing = 4, LineSpacing = 4, HorizontalAlignment = HorizontalAlignment.Right, Children = { disable, accountButton, loginsButton, settingsButton } }, Dock.Right),
-							name,
-						},
-					},
+					nameLine,
 					details,
 					message,
 					settingsPanel,
 					accountPanel,
+					devicesPanel,
 					loginsPanel,
 				},
 			});
@@ -755,7 +736,7 @@ namespace Lyrious.UILib.Setlists
 				"ok" => L.T("logged in"),
 				"wrong-password" => L.T("wrong password"),
 				"disabled" => L.T("refused, disabled"),
-				"logged-out" => L.T("refused, logged out on all devices"),
+				"logged-out" => L.T("refused, logged out"),
 				_ => login.Result,
 			};
 			var parts = new List<string> { login.At.ToLocalTime().ToString("g"), result, how };
@@ -783,7 +764,7 @@ namespace Lyrious.UILib.Setlists
 		/// once the text differs. Enter or the tick saves it (<paramref name="save"/>); Escape, focus
 		/// moving elsewhere, or leaving it unchanged puts the title back (unsaved text dropped). The row keeps its height either way; how it went shows in <paramref name="message"/>.
 		/// </summary>
-		private static Control EditableName(string current, string tip, TextBlock message, Func<string, Task> save)
+		internal static Control EditableName(string current, string tip, TextBlock message, Func<string, Task> save)
 		{
 			var title = new TextBlock { Text = current, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
 			var shown = new Button
@@ -1034,71 +1015,7 @@ namespace Lyrious.UILib.Setlists
 			}
 		}
 
-		/// <summary>
-		/// "Export all data": all the server's data (members, bands, songbooks, setlists, songs, settings,
-		/// sessions and release notes) as a JSON file or a SQLite database, saved where the site manager
-		/// chooses; how it went shows beside the buttons.
-		/// </summary>
-		private Control ExportRow()
-		{
-			var json = new Button { Content = L.T("JSON…"), VerticalAlignment = VerticalAlignment.Center };
-			var sqlite = new Button { Content = L.T("SQLite…"), VerticalAlignment = VerticalAlignment.Center };
-			ToolTip.SetTip(json, L.T("All the data as one JSON file"));
-			ToolTip.SetTip(sqlite, L.T("All the data as a SQLite database, a table for each kind"));
-			var message = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
-
-			async Task ExportAsync(bool asSqlite)
-			{
-				if (TopLevel.GetTopLevel(this)?.StorageProvider is not { CanSave: true } storage)
-				{
-					Show(message, L.T("Saving files isn't possible here."), error: true);
-					return;
-				}
-
-				var stamp = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-				var file = await storage.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
-				{
-					Title = L.T("Export all data"),
-					SuggestedFileName = asSqlite ? $"lyrious-export-{stamp}.db" : $"lyrious-export-{stamp}.json",
-					FileTypeChoices =
-					[
-						asSqlite
-							? new Avalonia.Platform.Storage.FilePickerFileType(L.T("SQLite database")) { Patterns = ["*.db"] }
-							: new Avalonia.Platform.Storage.FilePickerFileType(L.T("JSON file")) { Patterns = ["*.json"] },
-					],
-				});
-				if (file == null)
-				{
-					return;
-				}
-
-				json.IsEnabled = sqlite.IsEnabled = false;
-				Show(message, L.T("Exporting…"), error: false);
-				try
-				{
-					var data = await service.ExportAllDataAsync(asSqlite);
-					await using var stream = await file.OpenWriteAsync();
-					await stream.WriteAsync(data);
-					Show(message, L.T("Exported to {0}.", file.Name), error: false);
-				}
-				catch (Exception ex)
-				{
-					Show(message, L.T("Couldn't export. {0}", ex.Message), error: true);
-				}
-				finally
-				{
-					json.IsEnabled = sqlite.IsEnabled = true;
-				}
-			}
-
-			json.Click += (_, _) => _ = ExportAsync(false);
-			sqlite.Click += (_, _) => _ = ExportAsync(true);
-			var label = new TextBlock { Text = L.T("Export all data:"), VerticalAlignment = VerticalAlignment.Center };
-			ToolTip.SetTip(label, L.T("Members (without their passwords), groups, memberships, songbooks, songs, setlists, song settings, sessions and release notes, removed ones too."));
-			return new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 6, Children = { label, json, sqlite, message } };
-		}
-
-		private static void Show(TextBlock message, string text, bool error)
+		internal static void Show(TextBlock message, string text, bool error)
 		{
 			message.Text = text;
 			message.IsVisible = true;

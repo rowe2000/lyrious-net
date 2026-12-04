@@ -367,7 +367,7 @@ namespace Lyrious.UILib
 		}
 
 		/// <summary>
-		/// A site manager logged the member out on all devices: the saved password is forgotten (where
+		/// The member was logged out on all devices, or on this one: the saved password is forgotten (where
 		/// the app can; a browser keeps it until the member removes it there) and the login form shown,
 		/// with their username.
 		/// </summary>
@@ -403,7 +403,7 @@ namespace Lyrious.UILib
 				}
 			}
 
-			ShowLogin(L.T("You've been logged out on all devices. Log in again with your password."), userName);
+			ShowLogin(L.T("You've been logged out on this device. Log in again with your password."), userName);
 		}
 
 		private async Task ForgetSavedPasswordAsync()

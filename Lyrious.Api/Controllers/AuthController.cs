@@ -194,16 +194,19 @@ public class AuthController(
 			return Unauthorized("Invalid username or password.");
 		}
 
-		// Logged out on all devices since this device's session began: the saved password (or the
-		// one kept for logging in again) no longer logs in by itself; typing it does.
-		if (how != LoginLog.Typed && member.SessionsEndedAt is { } ended && (model.Since ?? DateTime.MinValue) < ended)
+		// Logged out on all devices, or on this one, since its session began: the saved password (or
+		// the one kept for logging in again) no longer logs in by itself; typing it does.
+		var device = model.DeviceId is { } deviceId ? await database.Devices.FindAsync(member.Id, deviceId) : null;
+		var since = model.Since ?? DateTime.MinValue;
+		if (how != LoginLog.Typed && (since < member.SessionsEndedAt || since < device?.EndedAt))
 		{
 			await LogLoginAsync(member, how, LoginLog.LoggedOut, model.Client);
 			Response.Headers[LoggedOutHeader] = "true";
-			return Unauthorized("You've been logged out on all devices. Log in again with your password.");
+			return Unauthorized("You've been logged out on this device. Log in again with your password.");
 		}
 
 		await LogLoginAsync(member, how, LoginLog.Succeeded, model.Client);
+		await RecordDeviceAsync(member, device, model);
 
 		// Every member has a private band, joined if they haven't joined another, so a new member
 		// can add songs and setlists straight away.
@@ -218,15 +221,47 @@ public class AuthController(
 		// A normal login: a member's rights, also for a listed site manager (who elevates with api/auth/elevate).
 		return Ok(new TokenModel
 		{
-			Token = jwtSettings.CreateToken(member),
+			Token = jwtSettings.CreateToken(member, deviceId: model.DeviceId),
 			Member = PublicProfile(member),
 			CanElevate = LyriousRepository.IsSiteManagerAccount(member),
-			SessionStart = how != LoginLog.Typed && model.Since is { } since ? since : DateTime.UtcNow,
+			SessionStart = how != LoginLog.Typed && model.Since is { } began ? began : DateTime.UtcNow,
 		});
 	}
 
-	/// <summary>The header on a refused saved or renewed login when the member was logged out on all devices: the app then forgets the saved password.</summary>
+	/// <summary>The header on a refused saved or renewed login when the member was logged out on all devices, or on that one: the app then forgets the saved password.</summary>
 	public const string LoggedOutHeader = "X-Lyrious-Logged-Out";
+
+	/// <summary>Notes the login on the member's device: its system and app version now, and when. A new device is added to theirs.</summary>
+	private async Task RecordDeviceAsync(Member member, Device? device, LoginModel model)
+	{
+		if (model.DeviceId is not { } deviceId)
+		{
+			return; // An older app, which doesn't say.
+		}
+
+		if (device == null)
+		{
+			device = new Device { MemberId = member.Id, DeviceId = deviceId };
+			database.Devices.Add(device);
+		}
+
+		device.System = Cut(string.IsNullOrWhiteSpace(model.System) ? BrowserName.From(Request.Headers.UserAgent.ToString()) : model.System, 100) ?? "";
+		device.Version = Cut(model.Version, 50) ?? "";
+		device.LastLoginAt = DateTime.UtcNow;
+		try
+		{
+			await database.SaveChangesAsync();
+		}
+		catch (DbUpdateException ex)
+		{
+			// Two logins at once on a new device (e.g. two browser tabs): the other one has added it.
+			database.Entry(device).State = EntityState.Detached;
+			logger.LogInformation(ex, "The device was added by another login.");
+		}
+	}
+
+	private static string? Cut(string? text, int length)
+		=> string.IsNullOrWhiteSpace(text) ? null : text.Length > length ? text[..length] : text;
 
 	/// <summary>Notes a login to the member's account in the login log, keeping only the newest ones.</summary>
 	private async Task LogLoginAsync(Member member, string how, string result, string? client)
@@ -253,9 +288,6 @@ public class AuthController(
 		{
 			await database.LoginLogs.Where(log => log.MemberId == member.Id && log.At <= cutoff).ExecuteDeleteAsync();
 		}
-
-		static string? Cut(string? text, int length)
-			=> string.IsNullOrWhiteSpace(text) ? null : text.Length > length ? text[..length] : text;
 	}
 
 	/// <summary>
@@ -284,7 +316,7 @@ public class AuthController(
 			return Problem("Wrong password.");
 		}
 
-		return Ok(new TokenModel { Token = jwtSettings.CreateToken(member, siteManager: true), Member = PublicProfile(member), IsSiteManager = true, CanElevate = true });
+		return Ok(new TokenModel { Token = jwtSettings.CreateToken(member, siteManager: true, LyriousRepository.DeviceIdOf(User.Identity)), Member = PublicProfile(member), IsSiteManager = true, CanElevate = true });
 	}
 
 	[Authorize]
@@ -904,6 +936,86 @@ public class AuthController(
 			.Select(log => new LoginLogModel { At = DateTime.SpecifyKind(log.At, DateTimeKind.Utc), How = log.How, Result = log.Result, Address = log.Address, Client = log.Client })
 			.ToListAsync();
 		return Ok(logins);
+	}
+
+	/// <summary>The devices a member is logged in on, the one asking first, then the last used: their own, or any member's for a site manager.</summary>
+	[Authorize]
+	[HttpGet("members/{id:guid}/devices")]
+	public async Task<IActionResult> GetDevicesOf(Guid id)
+	{
+		if (!MayManageDevicesOf(id))
+		{
+			return NotFoundOrRefused();
+		}
+
+		var current = repo.Me?.Id == id ? LyriousRepository.DeviceIdOf(User.Identity) : null;
+		var devices = await database.Devices.AsNoTracking()
+			// Logged out from this list, and not logged in on since: no longer theirs.
+			.Where(device => device.MemberId == id && (device.EndedAt == null || device.LastLoginAt > device.EndedAt))
+			.OrderByDescending(device => device.LastLoginAt)
+			.ToListAsync();
+		return Ok(devices.Select(device => new DeviceModel
+		{
+			DeviceId = device.DeviceId,
+			Name = device.Name,
+			System = device.System,
+			Version = device.Version,
+			FirstLoginAt = DateTime.SpecifyKind(device.FirstLoginAt, DateTimeKind.Utc),
+			LastLoginAt = DateTime.SpecifyKind(device.LastLoginAt, DateTimeKind.Utc),
+			IsThis = device.DeviceId == current,
+		}).OrderByDescending(device => device.IsThis));
+	}
+
+	/// <summary>Names a member's device (none: called by its system again): their own, or any member's as a site manager.</summary>
+	[Authorize]
+	[HttpPut("members/{id:guid}/devices/{deviceId:guid}/name")]
+	public async Task<IActionResult> PutDeviceName(Guid id, Guid deviceId, [FromBody] ValueModel model)
+	{
+		if (!MayManageDevicesOf(id))
+		{
+			return NotFoundOrRefused();
+		}
+
+		if (await database.Devices.FindAsync(id, deviceId) is not { } device)
+		{
+			return NotFound();
+		}
+
+		device.Name = Cut(model.Value?.Trim(), Device.MaxNameLength);
+		await database.SaveChangesAsync();
+		return Ok();
+	}
+
+	/// <summary>
+	/// Logs a member out on one device, their own or any member's as a site manager: at once if it's
+	/// online, else when it next reaches the server. The app there forgets the saved password, and the
+	/// device is no longer listed until they log in on it again.
+	/// </summary>
+	[Authorize]
+	[HttpPost("members/{id:guid}/devices/{deviceId:guid}/log-out")]
+	public async Task<IActionResult> LogOutDevice(Guid id, Guid deviceId)
+	{
+		if (!MayManageDevicesOf(id))
+		{
+			return NotFoundOrRefused();
+		}
+
+		if (await database.Devices.FindAsync(id, deviceId) is not { } device)
+		{
+			return NotFound();
+		}
+
+		device.EndedAt = DateTime.UtcNow;
+		await database.SaveChangesAsync();
+		await hub.Clients.Group(LyriousHub.DeviceName(id, deviceId)).SendAsync(LyriousHub.LoggedOutEverywhereMethod);
+		return Ok();
+	}
+
+	/// <summary>Whether the caller may see and manage the member's devices: it's them, or they're a site manager (logged in elevated).</summary>
+	private bool MayManageDevicesOf(Guid memberId)
+	{
+		repo.SetIdentity(User.Identity);
+		return repo.Me?.Id == memberId || (repo.IsSiteManager && repo.MemberForSiteManager(memberId) is not null);
 	}
 
 	/// <summary>The member, for the caller as a site manager (logged in elevated); null for anyone else, or if there's no such member.</summary>
