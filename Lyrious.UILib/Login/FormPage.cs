@@ -52,7 +52,7 @@ namespace Lyrious.UILib.Login
 			closeButton = EscapeKey.MarkAsClose(Setlists.HomeView.IconButton(AppIcons.Load("close"), Localization.L.T("Close")));
 			closeButton.HorizontalAlignment = HorizontalAlignment.Right;
 			closeButton.VerticalAlignment = VerticalAlignment.Top;
-			closeButton.Margin = new Thickness(0, -24, -24, 0);
+			closeButton.Margin = new Thickness(0, -24, -16, 0);
 			closeButton.IsVisible = false;
 			closeButton.Click += (_, _) => close?.Invoke();
 
@@ -60,7 +60,8 @@ namespace Lyrious.UILib.Login
 			{
 				MaxWidth = 360,
 				Margin = new Thickness(16),
-				Padding = new Thickness(32),
+				// Narrower at the sides, for the fields' hints to fit on a phone.
+				Padding = new Thickness(24, 32),
 				CornerRadius = new CornerRadius(8),
 				HorizontalAlignment = HorizontalAlignment.Center,
 				VerticalAlignment = VerticalAlignment.Center,
@@ -106,7 +107,8 @@ namespace Lyrious.UILib.Login
 			card.Bind(Border.BackgroundProperty, card.GetResourceObservable(LyriousTheme.CardBrush));
 
 			// Scrollable, so the form stays reachable on small screens with the on-screen keyboard open.
-			Content = new ScrollViewer { Content = card };
+			// Not made smaller on a phone by the dynamic zoom.
+			Content = UiScale.WithoutShrinking(new ScrollViewer { Content = card });
 
 			viewModel.PropertyChanged += (_, _) => Sync();
 		}

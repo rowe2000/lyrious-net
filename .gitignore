@@ -471,3 +471,6 @@ installers/macos/.work/
 installers/linux/.work/
 songs.db
 message.txt
+*.lrc
+Lyrious.Console/lyrious.db-shm
+Lyrious.Console/lyrious.db-wal

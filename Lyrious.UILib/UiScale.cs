@@ -80,6 +80,16 @@ namespace Lyrious.UILib
 			return Track(root);
 		}
 
+		/// <summary>
+		/// Puts a page's content in a box that the dynamic zoom doesn't make smaller, so it's easy to
+		/// read and tap on a phone (the login and account pages, which have room to spare there). The
+		/// size chosen in the settings still counts.
+		/// </summary>
+		public static Control WithoutShrinking(Control content) => Track(new UnshrunkContent { Child = content });
+
+		/// <summary>The box that takes back the dynamic zoom's shrinking.</summary>
+		private sealed class UnshrunkContent : LayoutTransformControl;
+
 		// The window's size, for the dynamic zoom; nothing until the app's content has been laid out.
 		private static Size windowSize;
 
@@ -90,36 +100,40 @@ namespace Lyrious.UILib
 		/// (<see cref="Setlists.DisplaySettings.DynamicZoom"/>): the smaller of the window's width and
 		/// height, where <see cref="Setlists.DisplaySettings.DynamicZoomSize"/> is 1.
 		/// </summary>
-		private static double Effective
+		private static double Effective => Value * Dynamic;
+
+		/// <summary>The dynamic zoom's factor; 1 when it's off.</summary>
+		private static double Dynamic
 		{
 			get
 			{
 				var smaller = Math.Min(windowSize.Width, windowSize.Height);
-				var dynamic = Setlists.DisplaySettings.DynamicZoom && smaller > 0
+				return Setlists.DisplaySettings.DynamicZoom && smaller > 0
 					? Math.Clamp(smaller / Setlists.DisplaySettings.DynamicZoomSize, 0.5, 4)
 					: 1;
-				return Value * dynamic;
 			}
 		}
+
+		/// <summary>How much a box is scaled: one that isn't to shrink is in the app's scaled box, so it only takes back the shrinking.</summary>
+		private static double ScaleOf(LayoutTransformControl root) => root is UnshrunkContent ? Math.Max(1, 1 / Dynamic) : Effective;
 
 		/// <summary>Scales the box now and whenever the scale changes (while it's alive).</summary>
 		private static T Track<T>(T root) where T : LayoutTransformControl
 		{
 			roots.RemoveAll(reference => !reference.TryGetTarget(out _));
 			roots.Add(new WeakReference<LayoutTransformControl>(root));
-			ApplyTo(root, Effective);
+			ApplyTo(root, ScaleOf(root));
 			return root;
 		}
 
 		private static void Apply()
 		{
-			var scale = Effective;
 			roots.RemoveAll(reference => !reference.TryGetTarget(out _));
 			foreach (var reference in roots)
 			{
 				if (reference.TryGetTarget(out var root))
 				{
-					ApplyTo(root, scale);
+					ApplyTo(root, ScaleOf(root));
 				}
 			}
 		}

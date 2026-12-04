@@ -1854,17 +1854,8 @@ namespace Lyrious.UILib.Setlists
 			void Update()
 			{
 				var pinned = IsPinned(drawer);
-				// Upright and highlighted when pinned, tilted when not.
+				// Upright when pinned, tilted when not.
 				((Path)pinButton.Content!).RenderTransform = pinned ? null : new RotateTransform(45);
-				if (pinned)
-				{
-					pinButton.Classes.Add("accent");
-				}
-				else
-				{
-					pinButton.Classes.Remove("accent");
-				}
-
 				var description = pinned ? L.T("Unpin {0}", name) : L.T("Pin {0}", name);
 				ToolTip.SetTip(pinButton, description);
 				Avalonia.Automation.AutomationProperties.SetName(pinButton, description);
